@@ -10,6 +10,10 @@ jobs:
   build-boot-test:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    defaults:
+      run:
+        # bash with pipefail: "./toolchain.sh | tail" must fail when the build does
+        shell: bash
     env:
       # Host directory in place of the dsl-work Docker volume, so it can be cached
       WORKVOL: ${{ github.workspace }}/work
@@ -43,6 +47,10 @@ jobs:
       - name: Build toolchain (crosstool-ng, about 30 min)
         if: steps.toolchain.outputs.cache-hit != 'true'
         run: ./toolchain.sh 2>&1 | tail -40
+
+      - name: Check toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: ls work/x-tools/*/bin/*-gcc work/x-tools/*/bin/*-elf2flt
 
       - name: Save toolchain
         # Saved right away so a later failing step doesn't throw it away

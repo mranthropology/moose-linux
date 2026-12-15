@@ -40,6 +40,11 @@ CT_LOCAL_TARBALLS_DIR="/home/build/work/src"
 CT_SAVE_TARBALLS=y
 CT_LOG_PROGRESS_BAR=n
 CT_LOG_EXTRA=y
+# GNU mirrors first: crosstool-ng aborts on a bad checksum rather than trying
+# the next mirror, and gmplib.org served CI a bad gmp-6.3.0.tar.xz (2026-12-15)
+CT_GMP_MIRRORS="$(CT_Mirrors GNU gmp) https://gmplib.org/download/gmp"
+CT_MPFR_MIRRORS="$(CT_Mirrors GNU mpfr) https://www.mpfr.org/mpfr-${CT_MPFR_VERSION}"
+CT_MPC_MIRRORS="$(CT_Mirrors GNU mpc) https://www.multiprecision.org/downloads"
 CFG
 ct-ng olddefconfig >/dev/null
 grep -E '^CT_(ARCH_CPU|ARCH_TUNE|ARCH_FLOAT|ARCH_BINFMT|ARCH_USE_MMU|TARGET_VENDOR|GCC_VERSION|UCLIBC_NG_VERSION|LINUX_VERSION|BINUTILS_VERSION|THREADS|TARGET)=|^# CT_ARCH_USE_MMU' .config
