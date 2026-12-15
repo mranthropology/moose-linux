@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * ARM7 companion firmware for DSLinux (mainline), v1.
+ * ARM7 companion firmware for Moose Linux (mainline), v1.
  *
  * The ARM9 runs Linux. Some hardware is wired only to the ARM7: the
  * touchscreen controller (on the SPI bus), the X and Y buttons, the lid

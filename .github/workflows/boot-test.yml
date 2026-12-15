@@ -85,6 +85,6 @@ jobs:
           name: boot-test
           path: |
             out/test/
-            out/dslinux-ds.nds
+            out/moose-linux-ds.nds
             out/config-boot
           if-no-files-found: ignore

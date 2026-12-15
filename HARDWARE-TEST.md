@@ -5,7 +5,7 @@ flashcart or the console. To get out, hold the power button.
 
 ## Run it
 
-1. Copy `out/dslinux-ds.nds` to the flashcart's microSD card. CI also builds it:
+1. Copy `out/moose-linux-ds.nds` to the flashcart's microSD card. CI also builds it:
    the `boot-test` artifact of the latest run on GitHub.
 2. Launch it from the flashcart menu like any homebrew `.nds`.
 
@@ -14,8 +14,8 @@ flashcart or the console. To get out, hold the power button.
 | Stage | Top screen | Bottom screen |
 |---|---|---|
 | Boot stub (a split second) | Solid **green** | Whatever the menu left |
-| Kernel | Text appears; a few lines, then the init output | Keyboard appears with "DSLinux" at the top |
-| Ready | `DSLinux (mainline 7.3.9) on the Nintendo DS`, memory, uptime, interrupt counts, then a `/ #` prompt | On-screen keyboard |
+| Kernel | Text appears; a few lines, then the init output | Keyboard appears with "Moose Linux" at the top |
+| Ready | `Moose Linux (mainline 7.3.9) on the Nintendo DS`, memory, uptime, interrupt counts, then a `/ #` prompt | On-screen keyboard |
 
 **mputest** runs at boot and reads hardware registers from user mode. On the DS
 the memory protection unit should stop it, so expect it to be **killed** (a

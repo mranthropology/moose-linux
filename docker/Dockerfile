@@ -1,4 +1,4 @@
-# DSLinux modernization build image: kernel + crosstool-ng userland toolchain.
+# Moose Linux build image: kernel + crosstool-ng userland toolchain.
 # Debian's arm-linux-gnueabi GCC defaults to ARMv5TE, which matches the ARM946E-S.
 FROM debian:trixie
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \

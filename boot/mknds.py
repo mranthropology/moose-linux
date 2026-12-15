@@ -50,7 +50,7 @@ def main():
     arm7_off = ARM9_ROM_OFF + len(arm9)
     total = arm7_off + len(stub7)
     hdr = bytearray(0x4000)
-    hdr[0x00:0x0C] = b"DSLINUX\0\0\0\0\0"
+    hdr[0x00:0x0C] = b"MOOSE LINUX\0"
     hdr[0x0C:0x10] = b"####"
     hdr[0x10:0x12] = b"00"
     struct.pack_into("<IIII", hdr, 0x20, ARM9_ROM_OFF, ARM9_RAM, ARM9_RAM, len(arm9))

@@ -1,8 +1,10 @@
-# DSLinux modernization: port plan
+# Moose Linux: port plan
 
 Drafted 2026-12-10, revised the same day with lessons from Nugget Linux. Status: research only, nothing built or tested.
 
 ## Goal
+
+The project is **Moose Linux** (renamed from "DSLinux modernization" on 2026-12-15).
 
 Run a current-generation mainline Linux kernel and a modern userland on the Nintendo DS/DS Lite (the DSi later), replacing DSLinux's uClinux 2.6.14 tree and its 2006-era toolchain. Build variants:
 
@@ -138,13 +140,38 @@ Nugget's patch is about 6,400 added lines, and much of it is core kernel tuning 
 - **Exit:** `dropbear` reachable over Wi-Fi.
 
 ### Phase 8 (optional): Desktop
-Nano-X (Microwindows), as DSLinux shipped, using Nugget's changes:
-- FIFOs instead of sockets between server and clients (about 20 ms against 44 ms per round trip in MAME), so it also works without networking
-- all apps in one multi-call binary, as BusyBox does (saved about 230 KB on the Plus)
-- no big static arrays in programs; allocate at start
-- the kernel draws the pointer, so it keeps moving while the server is busy
+Revised 2026-12-15 after reading Nugget's `desktop/README.md`, `userland/nugdesk.c` and its SDK docs.
 
-Budget note: a DS screen is 256×192 at 16 bpp, 96 KB each, against 22 KB for the Plus's 1-bit screen. The framebuffers live in VRAM, but any back buffers cost main RAM.
+**What Nugget learned.** Nugget shipped Nano-X first, then **replaced it on 2026-12-04 with NugDesk**: one program that draws straight to the framebuffer, with no window server.
+- Apps are separate processes. Each gets two pipes and sends **batched drawing commands**; nothing waits for a reply, since a round trip was about 20 ms on a 68000.
+- The desktop **keeps each window's picture**, so an uncovered or moved window redraws without asking the app.
+- Its SDK rules:
+  - an app's data + bss + stack stays under 32 KB, because no-MMU allocation rounds up to a power of two;
+  - no stdio or malloc in the app library (Hello is 16 KB);
+  - bundled apps share one multi-call binary;
+  - "never flash": a change is drawn as one batch.
+- Testing: a script mode for mouse and key input (`NUGDESK_SCRIPT`), and "when did the screen stop changing" timing.
+- Their earlier Nano-X lessons still hold:
+  - FIFOs instead of sockets, so no `CONFIG_UNIX`;
+  - the pointer drawn by the kernel, so it keeps moving while the desktop is busy;
+  - no big static arrays.
+
+**Plan: a NugDesk-style desktop for Moose Linux, not Nano-X or X11.** Same model: one desktop process, apps over pipes with batched commands, and a small app library.
+
+**What the DS has that the Plus didn't**, and should shape it:
+- **656 KB of VRAM, mostly idle.** Today we use bank A (top screen) and bank C (bottom screen); the rest is free. Window pictures and back buffers can live in spare banks instead of main RAM. This is the biggest memory lever. At 16 bpp a full-screen picture is 96 KB, against 22 KB for a whole 1-bit Plus screen.
+- **8 bpp paletted bitmaps** (BG mode 5, 256 colours) halve every picture: 48 KB a screen.
+- **2D hardware:** 4 background layers and 128 sprites per engine, plus hardware scroll.
+  - The terminal can scroll by moving a background instead of copying 96 KB.
+  - Drag outlines, a text cursor or a held-key highlight can be sprites.
+- **Two screens, one of them touch:**
+  - The top screen shows output and windows. The bottom is for input: the keyboard, plus a strip of running apps.
+  - There's no pointer to draw. The in-kernel on-screen keyboard plays the part of Nugget's kernel-drawn pointer: input that keeps working while userland is busy.
+
+**Small steps that pay off before any desktop:**
+1. **Hardware-scrolled console.** Move the top screen from VRAM display mode to an engine-A bitmap background, and give the framebuffer driver hardware panning. Scrolling then costs a register write, not a 96 KB copy, so `top`, `ls` and `dmesg` would draw much faster.
+2. **Let a program take the bottom screen.** Hide the on-screen keyboard when the console is put in graphics mode (`KDSETMODE KD_GRAPHICS`, as NugDesk does), and bring it back afterwards.
+3. **Scripted input for tests,** like `NUGDESK_SCRIPT`: a test harness that drives the desktop through a file, without emulator timing. The emulator taps (`tap@X,Y`) already cover the kernel side.
 
 ### Phase 9: Distribution
 1. One build script producing every variant from config fragments, in Docker. **[Nugget]** `make-floppy.sh plus [set]`.

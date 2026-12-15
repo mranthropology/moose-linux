@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds out/dslinux-ds.nds (kernel, DTB, stubs, ROMfs). Needs ./build.sh and ./userland.sh first.
+# Builds out/moose-linux-ds.nds (kernel, DTB, stubs, ROMfs). Needs ./build.sh and ./userland.sh first.
 set -e
 cd "$(dirname "$0")"
 docker build -q -t dsl-build docker >/dev/null

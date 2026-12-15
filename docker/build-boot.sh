@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs in the dsl-build container. Builds the first-boot kernel (DS, 4 MB,
 # framebuffer console, ROMfs root on mtd0), the DTB, the stubs, and packs
-# /out/dslinux-ds.nds. Needs ./build.sh (source) and ./userland.sh (ROMfs) first.
+# /out/moose-linux-ds.nds. Needs ./build.sh (source) and ./userland.sh (ROMfs) first.
 set -e
 KVER=${KVER:-7.3.9}
 SRC=/home/build/work/linux-$KVER
@@ -39,4 +39,4 @@ ${CROSS}gcc -mcpu=arm7tdmi -marm -O2 -Wall -Werror -ffreestanding -fno-builtin -
 ${CROSS}objcopy -O binary -j .text $B/stub9.elf $B/stub9.bin
 ${CROSS}objcopy -O binary -j .text $B/stub7.elf $B/stub7.bin
 echo "ARM7 firmware: $(stat -c %s $B/stub7.bin) bytes"
-python3 -I /boot/mknds.py $B/stub9.bin $B/stub7.bin $O/arch/arm/boot/Image /out/nds-ds.dtb /out/rootfs.romfs /out/dslinux-ds.nds
+python3 -I /boot/mknds.py $B/stub9.bin $B/stub7.bin $O/arch/arm/boot/Image /out/nds-ds.dtb /out/rootfs.romfs /out/moose-linux-ds.nds

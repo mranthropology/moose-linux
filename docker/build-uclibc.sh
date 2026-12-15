@@ -32,10 +32,10 @@ import sys
 p = sys.argv[1]; s = open(p).read()
 old = "\tldr sl, .L_GOT\n\tadr a4, .L_GOT\n\tadd sl, sl, a4\n"
 assert s.count(old) == 1, "crt1.S sl anchor not found"
-s = s.replace(old, "\t/* DSLinux XIP: sl (r10) = GOT base, set by binfmt_flat */\n")
+s = s.replace(old, "\t/* Moose Linux XIP: sl (r10) = GOT base, set by binfmt_flat */\n")
 old = "#if defined(__FDPIC__)\n"
 assert s.count(old) == 1, "crt1.S FDPIC anchor not found"
-s = s.replace(old, "/* DSLinux XIP: always take the GOT path */\n#ifndef __PIC__\n#define __PIC__ 1\n#endif\n" + old)
+s = s.replace(old, "/* Moose Linux XIP: always take the GOT path */\n#ifndef __PIC__\n#define __PIC__ 1\n#endif\n" + old)
 open(p, "w").write(s)
 PY
 

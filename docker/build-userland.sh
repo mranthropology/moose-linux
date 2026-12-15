@@ -54,7 +54,7 @@ file $R/bin/hello1 | grep -q " ram" && { echo "FAIL: hello1 would load to RAM"; 
 cat > $R/etc/inittab <<'TAB'
 ::sysinit:/bin/mount -t proc proc /proc
 ::sysinit:/bin/mount -t ramfs tmp /tmp
-::sysinit:/bin/echo 'DSLinux (mainline 7.3.9) on the Nintendo DS'
+::sysinit:/bin/echo 'Moose Linux (mainline 7.3.9) on the Nintendo DS'
 ::sysinit:/usr/bin/free -k
 ::sysinit:/bin/sh -c 'sleep 1; echo uptime: $(cat /proc/uptime); grep -E "nds|NDS" /proc/interrupts'
 ::sysinit:/bin/sh -c 'dmesg | grep -E "cr=|CPU:"; /bin/mputest; echo mputest exit $?'

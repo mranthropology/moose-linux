@@ -256,7 +256,7 @@ struct nds_osk *nds_osk_probe(struct platform_device *pdev)
 	writel(0, sub + BG3Y_SUB);
 
 	osk_fill(o, 0, 0, W, H, C_BG);
-	osk_text(o, 8, 8, "DSLinux", C_TEXT);
+	osk_text(o, 8, 8, "Moose Linux", C_TEXT);
 	osk_text(o, 8, 26, "tap a key to type", C_DIM);
 	osk_text(o, 8, 44, "SHIFT/CTRL: next key", C_DIM);
 	osk_draw_all(o);

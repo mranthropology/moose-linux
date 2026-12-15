@@ -1,7 +1,7 @@
 #!/bin/bash
 # In the dsl-emu container: boot /out/$ROM in DeSmuME on Xvfb for $SECS seconds,
 # saving screenshots every few seconds to /out/shots/.
-ROM=${ROM:-dslinux-ds.nds}
+ROM=${ROM:-moose-linux-ds.nds}
 SECS=${SECS:-40}
 mkdir -p /out/shots && rm -f /out/shots/*.png
 Xvfb :99 -screen 0 800x600x24 >/dev/null 2>&1 &

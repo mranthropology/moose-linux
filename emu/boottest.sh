@@ -5,7 +5,7 @@
 # /out/test/kernel.log (kernel messages from the nocash debug console).
 #   BOOT_TIMEOUT  seconds to wait for the shell prompt (default 40)
 #   MIN_FREE_KB   lowest acceptable "free" at boot (default 1200)
-ROM=${ROM:-dslinux-ds.nds}
+ROM=${ROM:-moose-linux-ds.nds}
 BOOT_TIMEOUT=${BOOT_TIMEOUT:-40}
 MIN_FREE_KB=${MIN_FREE_KB:-1200}
 T=/out/test
@@ -55,7 +55,7 @@ B=$T/boot.txt
 echo "boot screen after ${i}s:"; sed 's/^/  | /' $B; echo
 check prompt $booted "shell prompt after init (${i}s)"
 ! grep -qE 'Kernel panic|Oops|Unable to handle|BUG:' $B; check no-panic $? ""
-grep -q 'DSLinux (mainline' $B; check banner $? ""
+grep -q 'Moose Linux (mainline' $B; check banner $? ""
 
 up=$(sed -n 's/^uptime: \([0-9.]*\).*/\1/p' $B)
 awk -v u="${up:-0}" 'BEGIN{exit !(u >= 1.0)}'; check timer-sleep $? "uptime ${up:-none} s after sleep 1"

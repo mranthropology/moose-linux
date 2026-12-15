@@ -1,4 +1,4 @@
-From: DSLinux modernization (Phase 0)
+From: Moose Linux (Phase 0)
 Subject: [PATCH] ARM: nds: restore a no-MMU ARMv5 path and add a stub ARCH_NDS
 
 Since 2f618d5ef5dd ("ARM: remove support for NOMMU ARMv4/v5", v5.18),

@@ -1,6 +1,6 @@
 diff -urN a/arch/arm/mach-nds/Kconfig b/arch/arm/mach-nds/Kconfig
---- a/arch/arm/mach-nds/Kconfig	2026-12-15 20:39:44.721222752 +0000
-+++ b/arch/arm/mach-nds/Kconfig	2026-12-15 20:39:44.731227752 +0000
+--- a/arch/arm/mach-nds/Kconfig	2026-12-15 21:23:27.548811151 +0000
++++ b/arch/arm/mach-nds/Kconfig	2026-12-15 21:23:27.556811964 +0000
 @@ -6,7 +6,28 @@
  	select USE_OF
  	select NO_IOPORT_MAP
@@ -31,8 +31,8 @@ diff -urN a/arch/arm/mach-nds/Kconfig b/arch/arm/mach-nds/Kconfig
 +	  oops. On hardware the sequence does nothing, but the polling still
 +	  costs a little time: say N for hardware builds.
 diff -urN a/arch/arm/mach-nds/Makefile b/arch/arm/mach-nds/Makefile
---- a/arch/arm/mach-nds/Makefile	2026-12-15 20:39:44.722223252 +0000
-+++ b/arch/arm/mach-nds/Makefile	2026-12-15 20:39:44.729226752 +0000
+--- a/arch/arm/mach-nds/Makefile	2026-12-15 21:23:27.548811151 +0000
++++ b/arch/arm/mach-nds/Makefile	2026-12-15 21:23:27.554811760 +0000
 @@ -1,2 +1,4 @@
  # SPDX-License-Identifier: GPL-2.0-only
 -obj-y := nds.o
@@ -41,7 +41,7 @@ diff -urN a/arch/arm/mach-nds/Makefile b/arch/arm/mach-nds/Makefile
 +obj-$(CONFIG_NDS_NOCASH_CONSOLE) += nocash.o
 diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 --- a/arch/arm/mach-nds/arm7.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/arm7.c	2026-12-15 20:39:44.731227752 +0000
++++ b/arch/arm/mach-nds/arm7.c	2026-12-15 21:23:27.556811964 +0000
 @@ -0,0 +1,228 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -49,7 +49,7 @@ diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 + * the input it reports (touchscreen, X/Y buttons, lid switch).
 + *
 + * The touchscreen controller, X/Y and the hinge switch are wired only to
-+ * the ARM7. Its firmware (boot/arm7 in the DSLinux tree) polls them once a
++ * the ARM7. Its firmware (boot/arm7 in the Moose Linux tree) polls them once a
 + * frame and sends one 32-bit word per change. Protocol v1, bits 31:28 type:
 + *   HELLO  0x1  [15:0] protocol version
 + *   INPUT  0x2  [24] X  [25] Y  [26] pen down  [27] lid closed
@@ -273,7 +273,7 @@ diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 +builtin_platform_driver(nds_arm7_driver);
 diff -urN a/arch/arm/mach-nds/irq.c b/arch/arm/mach-nds/irq.c
 --- a/arch/arm/mach-nds/irq.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/irq.c	2026-12-15 20:39:44.729226752 +0000
++++ b/arch/arm/mach-nds/irq.c	2026-12-15 21:23:27.554811760 +0000
 @@ -0,0 +1,100 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -377,7 +377,7 @@ diff -urN a/arch/arm/mach-nds/irq.c b/arch/arm/mach-nds/irq.c
 +IRQCHIP_DECLARE(nds_irq, "nintendo,nds-irq", nds_irq_of_init);
 diff -urN a/arch/arm/mach-nds/keypad.c b/arch/arm/mach-nds/keypad.c
 --- a/arch/arm/mach-nds/keypad.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/keypad.c	2026-12-15 20:39:44.730227252 +0000
++++ b/arch/arm/mach-nds/keypad.c	2026-12-15 21:23:27.556811964 +0000
 @@ -0,0 +1,110 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -490,8 +490,8 @@ diff -urN a/arch/arm/mach-nds/keypad.c b/arch/arm/mach-nds/keypad.c
 +MODULE_DESCRIPTION("Nintendo DS ARM9 buttons");
 +MODULE_LICENSE("GPL");
 diff -urN a/arch/arm/mach-nds/nds.c b/arch/arm/mach-nds/nds.c
---- a/arch/arm/mach-nds/nds.c	2026-12-15 20:39:44.722223252 +0000
-+++ b/arch/arm/mach-nds/nds.c	2026-12-15 20:39:44.730227252 +0000
+--- a/arch/arm/mach-nds/nds.c	2026-12-15 21:23:27.548811151 +0000
++++ b/arch/arm/mach-nds/nds.c	2026-12-15 21:23:27.556811964 +0000
 @@ -1,9 +1,9 @@
  // SPDX-License-Identifier: GPL-2.0-only
  /*
@@ -507,7 +507,7 @@ diff -urN a/arch/arm/mach-nds/nds.c b/arch/arm/mach-nds/nds.c
  
 diff -urN a/arch/arm/mach-nds/nds.h b/arch/arm/mach-nds/nds.h
 --- a/arch/arm/mach-nds/nds.h	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/nds.h	2026-12-15 20:39:44.732228252 +0000
++++ b/arch/arm/mach-nds/nds.h	2026-12-15 21:23:27.556811964 +0000
 @@ -0,0 +1,12 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +#ifndef __MACH_NDS_H
@@ -523,7 +523,7 @@ diff -urN a/arch/arm/mach-nds/nds.h b/arch/arm/mach-nds/nds.h
 +#endif
 diff -urN a/arch/arm/mach-nds/nocash.c b/arch/arm/mach-nds/nocash.c
 --- a/arch/arm/mach-nds/nocash.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/nocash.c	2026-12-15 20:39:44.731227752 +0000
++++ b/arch/arm/mach-nds/nocash.c	2026-12-15 21:23:27.556811964 +0000
 @@ -0,0 +1,137 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -664,7 +664,7 @@ diff -urN a/arch/arm/mach-nds/nocash.c b/arch/arm/mach-nds/nocash.c
 +console_initcall(nocash_init);
 diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 --- a/arch/arm/mach-nds/osk.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/osk.c	2026-12-15 20:39:44.733228752 +0000
++++ b/arch/arm/mach-nds/osk.c	2026-12-15 21:23:27.558812167 +0000
 @@ -0,0 +1,279 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -924,7 +924,7 @@ diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 +	writel(0, sub + BG3Y_SUB);
 +
 +	osk_fill(o, 0, 0, W, H, C_BG);
-+	osk_text(o, 8, 8, "DSLinux", C_TEXT);
++	osk_text(o, 8, 8, "Moose Linux", C_TEXT);
 +	osk_text(o, 8, 26, "tap a key to type", C_DIM);
 +	osk_text(o, 8, 44, "SHIFT/CTRL: next key", C_DIM);
 +	osk_draw_all(o);
@@ -947,7 +947,7 @@ diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 +}
 diff -urN a/arch/arm/mach-nds/timer.c b/arch/arm/mach-nds/timer.c
 --- a/arch/arm/mach-nds/timer.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/timer.c	2026-12-15 20:39:44.729226752 +0000
++++ b/arch/arm/mach-nds/timer.c	2026-12-15 21:23:27.554811760 +0000
 @@ -0,0 +1,158 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*

@@ -1,8 +1,10 @@
-# DSLinux modernization
+# Moose Linux
 
-Porting DSLinux (uClinux 2.6.14 for the Nintendo DS) to a current mainline
-kernel. Linux **7.3.9** boots on an emulated DS (4 MB) to a BusyBox shell,
-with interrupts, timers, buttons, caches and the MPU working.
+Current mainline Linux on the Nintendo DS: a modern successor to
+[DSLinux](https://www.dslinux.org/) (uClinux 2.6.14). Linux **7.3.9** boots
+on a real DS Lite (4 MB) from a slot-1 flashcart to a BusyBox shell. It has
+interrupts, timers, buttons, caches and the MPU working, touch input through
+its own ARM7 firmware, and an on-screen keyboard on the bottom screen.
 
 - [`PORT-PLAN.md`](PORT-PLAN.md): the phased plan
 - [`PHASE0-LOG.md`](PHASE0-LOG.md), [`PHASE1-LOG.md`](PHASE1-LOG.md), [`PHASE2-LOG.md`](PHASE2-LOG.md): what was done, what broke, and why
@@ -31,7 +33,7 @@ Docker volume `dsl-work` (case-sensitive), or in `$WORKVOL` if set.
 ./toolchain.sh            # crosstool-ng toolchain, once (about 15-30 min)
 PREPARE_ONLY=1 ./build.sh # fetch and patch Linux 7.3.9 (./build.sh does a full Phase 0 build)
 ./userland.sh             # uClibc (XIP), BusyBox, ROMfs
-./boot.sh                 # kernel, DTB, stubs -> out/dslinux-ds.nds
+./boot.sh                 # kernel, DTB, stubs -> out/moose-linux-ds.nds
 ./test-boot.sh            # boot in DeSmuME and check it; exit 0 = pass
 ```
 

@@ -4,7 +4,7 @@
  * the input it reports (touchscreen, X/Y buttons, lid switch).
  *
  * The touchscreen controller, X/Y and the hinge switch are wired only to
- * the ARM7. Its firmware (boot/arm7 in the DSLinux tree) polls them once a
+ * the ARM7. Its firmware (boot/arm7 in the Moose Linux tree) polls them once a
  * frame and sends one 32-bit word per change. Protocol v1, bits 31:28 type:
  *   HELLO  0x1  [15:0] protocol version
  *   INPUT  0x2  [24] X  [25] Y  [26] pen down  [27] lid closed

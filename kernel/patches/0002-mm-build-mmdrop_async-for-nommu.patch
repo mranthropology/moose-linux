@@ -1,4 +1,4 @@
-From: DSLinux modernization (Phase 0)
+From: Moose Linux (Phase 0)
 Subject: [PATCH] mm: build mmdrop_async() for !CONFIG_MMU (7.3.y regression)
 
 A 7.3.y stable backport of 44926897b6c2 ("mm/vma: drop mm asynchronously
