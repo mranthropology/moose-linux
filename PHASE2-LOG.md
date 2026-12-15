@@ -46,3 +46,28 @@
 ### Hardware build
 - `mknds.py` now fills the header fields that ndstool sets and some loaders read: device capacity (4 MB for 3.1 MB), ROM transfer settings at 0x60/0x64, and the secure-area delay at 0x6E. There's still no Nintendo logo.
 - `HARDWARE-TEST.md`: how to run it, what each failure looks like (black / red / green / stuck text), what to try, and what to report. mputest should **fault** on hardware, since the MPU blocks user-mode I/O.
+
+## 2026-12-15: First boot on real hardware (DS Lite, slot-1 flashcart)
+
+Rich ran the CI-built `dslinux-ds.nds` from a flashcart. **It boots to the `/ #` prompt.** The on-screen keyboard draws correctly on the bottom screen. The top screen's display glitches are a fault in that DS's LCD, not the image.
+
+What the top screen shows:
+- Every sysinit line ran:
+  - banner;
+  - `free`: 2156 KB total, 532 used, **1580 free**;
+  - `uptime: 4.36`;
+  - interrupts: **441 timer** and **1 nds-arm7**, the HELLO, so the IPC FIFO link to the ARM7 firmware works on hardware.
+- **`cr=0005507d`**, against `0001107d` in DeSmuME. The extra bits are:
+  - 0x40000 ITCM enable;
+  - 0x10000 DTCM enable;
+  - 0x4000 round-robin cache replacement.
+
+  The **flashcart loader left them on**, and the kernel's ARM946 setup only ORs bits in. I-cache, D-cache and MPU are on, and V is clear.
+- **The MPU works.** mputest's user-mode read of 0x04000130 faulted:
+  - the process was killed with SIGSEGV (`mputest exit 139`);
+  - the kernel printed `Unhandled fault: vector exception (0x000) at 0x00000000`.
+  - The message is cosmetic. The ARM946 has no fault status or address registers, so `nommu_early_abort` reports FSR = 0 and FAR = 0.
+
+**Found by this test: the kernel depends on the loader's ITCM.** Low vectors (V clear) put the exception vectors at 0x00000000, which on the DS is only backed by ITCM. Here the loader left ITCM enabled. A loader that doesn't would break every IRQ and exception. DeSmuME maps ITCM at 0 whatever the enable bit says, so the emulator can't show this. Fix: stub9 sets the TCM regions itself (ITCM on at 0, DTCM off), so boot doesn't depend on the loader.
+
+Not reported yet: typing on the keyboard, X/Y, touch accuracy.
