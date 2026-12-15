@@ -33,7 +33,9 @@ flashcart or the console. To get out, hold the power button.
 6. **Both screens from a program:** type `draw` and press `RET`.
    - The top screen turns into colour bars, and the bottom into a dark drawing pad with a red X box in its top right corner.
    - Draw on the pad with the stylus: yellow lines should follow it, and a white square on the top screen should follow along.
-   - Tap the red X. The console and the keyboard should come back, with three `draw:` lines.
+   - A white block steps along the top-left corner of the top screen every quarter second while `draw` runs.
+   - Tap the red X, or press **B** or **Start**. The console and the keyboard should come back, with four `draw:` lines.
+   - **If it freezes,** note whether the white block is still stepping, then press B. Then run `cat /tmp/draw.log` (the last 32 touch reports) and photograph it.
    - **The line `draw: VRAM byte writes: ...` is the main thing to report.** It says what the DS does with 8-bit writes to video memory; the emulator says `ignored`.
 
 ## What to report

@@ -85,9 +85,38 @@ static void wait_vblank(void)
 		;
 }
 
+#define TSC_AGREE	32	/* two conversions this close (ADC units, ~2 px) */
+#define TSC_MIN		64	/* readings at the rails are a lifting pen */
+#define TSC_MAX		4032
+
+static int tsc_close(uint32_t a, uint32_t b)
+{
+	return (a > b ? a - b : b - a) <= TSC_AGREE;
+}
+
+/* One sample, or 0 if it can't be trusted. */
+static uint32_t tsc_sample(void)
+{
+	uint32_t x1, x2, y1, y2;
+
+	tsc_read(TSC_MEASURE_X);	/* first conversion is noisy: discard */
+	x1 = tsc_read(TSC_MEASURE_X);
+	x2 = tsc_read(TSC_MEASURE_X);
+	tsc_read(TSC_MEASURE_Y);
+	y1 = tsc_read(TSC_MEASURE_Y);
+	y2 = tsc_read(TSC_MEASURE_Y);
+	if (KEYXY & KEYXY_PEN)		/* lifted during the reads */
+		return 0;
+	if (!tsc_close(x1, x2) || !tsc_close(y1, y2) ||
+	    x2 < TSC_MIN || x2 > TSC_MAX || y2 < TSC_MIN || y2 > TSC_MAX)
+		return 0;
+	return NDS_IN_PEN | (y2 << 12) | x2;
+}
+
 int main(void)
 {
-	uint32_t last = 0;
+	uint32_t last = 0, held = 0, sent = 0;
+	int up = 0;
 
 	IPCFIFOCNT = FIFO_ENABLE | FIFO_SEND_CLEAR | FIFO_ERROR;
 	fifo_send(NDS_MSG(NDS_MSG_HELLO) | NDS_ARM7_PROTO_VERSION);
@@ -105,17 +134,38 @@ int main(void)
 			w |= NDS_IN_Y;
 		if (k & KEYXY_HINGE)
 			w |= NDS_IN_LID;
+		/*
+		 * As the stylus lifts, the controller still reads "pressed"
+		 * for a moment while the positions are garbage (on hardware,
+		 * a jump to a corner). So each good sample is held for one
+		 * frame and sent only if the pen is still down in the next;
+		 * a bad sample while the pen is down repeats the held one.
+		 * A release counts after two frames up, so a one-frame
+		 * flicker doesn't split a tap in two.
+		 */
 		if (!(k & KEYXY_PEN)) {
-			uint32_t x, y;
+			uint32_t s = tsc_sample();
 
-			/* first conversions after pen-down are noisy: read twice */
-			tsc_read(TSC_MEASURE_X);
-			x = tsc_read(TSC_MEASURE_X);
-			tsc_read(TSC_MEASURE_Y);
-			y = tsc_read(TSC_MEASURE_Y);
-			/* lifted during the reads: drop the sample */
-			if (!(KEYXY & KEYXY_PEN) && x && y)
-				w |= NDS_IN_PEN | (y << 12) | x;
+			if (KEYXY & KEYXY_PEN) {
+				held = 0;		/* lifted: drop it */
+			} else if (s) {
+				w |= held;		/* last frame's, now trusted */
+				held = s;
+			} else {
+				w |= held;		/* bad reading: repeat */
+			}
+		} else {
+			held = 0;
+		}
+		if (w & NDS_IN_PEN) {
+			sent = w & ~(NDS_IN_X | NDS_IN_Y | NDS_IN_LID);
+			up = 0;
+		} else if (sent && (KEYXY & KEYXY_PEN) && ++up < 2) {
+			w |= sent;			/* wait one more frame */
+		} else if (sent && !(KEYXY & KEYXY_PEN)) {
+			w |= sent;			/* down, no new sample yet */
+		} else {
+			sent = 0;
 		}
 		if (w != last) {
 			fifo_send(w);

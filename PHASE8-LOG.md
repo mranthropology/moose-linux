@@ -50,3 +50,27 @@ Rich chose a PDA-style layout: the front app full screen on the top screen; laun
 - Hardware: the MPU region, real stylus strokes, byte writes.
 - What `draw` does if the console is on another VT: it falls back to `/dev/tty0`. Not tested.
 - No `/dev/fb1` palette or panning: the bottom screen is direct colour, fixed.
+
+## 2026-12-15: First hardware run of `draw`
+
+On Rich's DS Lite:
+- **Confirmed:** X types a space and Y a `/`, so the ARM7 input work is now checked on hardware. Both screens map, the bars and the pad draw, and strokes follow the stylus.
+- **Runaway line:** every few strokes, the stroke ends in a straight line to the nearest screen edge (top right one time, left another).
+  - **Cause:** classic DS touchscreen behaviour. As the stylus lifts, KEYXY still reads "pressed" for a moment while the ADC returns garbage, and the driver clamps that to an edge.
+- **Freeze:** right after a runaway, nothing responds and the top marker stays at the last real position. Unexplained so far: either `draw` is stuck or the whole system is.
+- **Not a bug:** the dark marks on the top screen are a fault in Rich's unit; they show all the time.
+
+**Changes:**
+- **ARM7 firmware filter** (`boot/arm7/main.c`):
+  - Each sample takes three X and three Y conversions; the first of each is discarded. The other two must agree within 32 ADC units, and readings near the rails are rejected.
+  - A good sample is held one frame and sent only if the pen is still down in the next one. A bad sample while the pen is down repeats the held one.
+  - A release counts only after two frames up, so a one-frame flicker can't split a tap in two. One emulator run typed `draww` before this was added.
+  - Cost: one frame (16 ms) of latency on presses and releases.
+- **`draw` diagnostics:**
+  - A heartbeat block steps in the top-left corner every 250 ms.
+  - B or Start quits, even if touch stops.
+  - On SIGSEGV, SIGBUS, SIGILL, SIGTERM or SIGINT, it restores `KD_TEXT` and says so.
+  - It counts jumps over 48 px between reports and writes the last 32 reports to `/tmp/draw.log`.
+- **Boot test:** a check that a button quits `draw` was dropped. Once the test has used mouse taps, DeSmuME stops getting `xdotool` key presses reliably: one run delivered `z` as Select, another delivered nothing. The A-button check works only because it runs before any taps.
+
+**Results:** 19/19 checks pass, three times in a row on the final build, and the heartbeat block is visible in the screenshot. On hardware, the runaway line should be gone. If the freeze stays, the heartbeat and B will tell whether `draw` or the system is stuck.

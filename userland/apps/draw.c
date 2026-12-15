@@ -10,15 +10,21 @@
  *   drawn on the bottom screen, and a marker on the top screen follows it.
  * - Checks how VRAM takes 8-bit writes (the DS may ignore them).
  *
- * Tap the red box (top right of the bottom screen) to quit, or give
- * "-t SECONDS" to quit on its own. On exit the console and the keyboard
- * come back, and a summary is printed.
+ * Tap the red box (top right of the bottom screen), or press B or Start, to
+ * quit; or give "-t SECONDS" to quit on its own. On exit the console and the
+ * keyboard come back, and a summary is printed. The last touch reports go
+ * to /tmp/draw.log.
+ *
+ * A white block in the top-left corner steps every quarter second while
+ * draw is running: if it stops, draw is stuck; if it keeps going but the
+ * stylus does nothing, touch reports have stopped arriving.
  */
 #include <fcntl.h>
 #include <linux/fb.h>
 #include <linux/input.h>
 #include <linux/kd.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,6 +47,25 @@
 static volatile unsigned short *top, *bot;	/* halfword access only */
 static int top_row, bot_row;			/* row length in halfwords */
 static size_t bot_len;
+static int tty = -1;
+
+/* if draw dies, give the console back rather than look frozen */
+static void on_signal(int sig)
+{
+	static const char msg[] = "draw: killed by a signal\n";
+
+	ioctl(tty, KDSETMODE, KD_TEXT);
+	write(2, msg, sizeof(msg) - 1);
+	_exit(128 + sig);
+}
+
+static int now_ms(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
 
 /* top screen, 8 bpp: two pixels per halfword, so read-modify-write */
 static void top_px(int x, int y, int c)
@@ -74,6 +99,18 @@ static void top_marker(int x, int y, int on)
 	for (j = -3; j <= 3; j++)
 		for (i = -3; i <= 3; i++)
 			top_px(x + i, y + j, on ? P_WHITE : bar(x + i));
+}
+
+/* heartbeat: an 8x6 white block stepping along the top-left 64 px */
+static void heartbeat(int step)
+{
+	int x, y, at = (step & 7) * 8, was = ((step - 1) & 7) * 8;
+
+	for (y = 0; y < 6; y++)
+		for (x = 0; x < 8; x++) {
+			top_px(was + x, y, bar(was + x));
+			top_px(at + x, y, P_WHITE);
+		}
 }
 
 static void bot_fill(int x0, int y0, int w, int h, unsigned short c)
@@ -188,7 +225,7 @@ static void *map_fb(const char *dev, int *fd, int *row, size_t *len,
 	return p;
 }
 
-static int find_touch(void)
+static int find_input(const char *want)
 {
 	char path[24], name[32];
 	int i, fd;
@@ -199,7 +236,7 @@ static int find_touch(void)
 		if (fd < 0)
 			continue;
 		if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) > 0 &&
-		    !strcmp(name, "nds-arm7"))
+		    !strcmp(name, want))
 			return fd;
 		close(fd);
 	}
@@ -210,8 +247,11 @@ int main(int argc, char **argv)
 {
 	struct fb_var_screeninfo var0, var1;
 	struct input_event ev[16];
-	struct pollfd pfd;
-	int fb0, fb1, tty, secs = 0, reports = 0, strokes = 0;
+	struct pollfd pfd[2];
+	struct { short x, y, pen; int ms; } ring[32];
+	int fb0, fb1, secs = 0, reports = 0, strokes = 0, jumps = 0, beat = 0;
+	int next_beat, i;
+	FILE *log;
 	int x = 0, y = 0, pen = 0, was = 0, lx = 0, ly = 0, mx = -10, my = -10;
 	const char *how = "timeout", *bw;
 	unsigned short seen;
@@ -222,13 +262,19 @@ int main(int argc, char **argv)
 		secs = atoi(argv[2]);
 	top = map_fb("/dev/fb0", &fb0, &top_row, &top_len, &var0);
 	bot = map_fb("/dev/fb1", &fb1, &bot_row, &bot_len, &var1);
-	pfd.fd = find_touch();
-	pfd.events = POLLIN;
-	if (!top || !bot || pfd.fd < 0) {
+	pfd[0].fd = find_input("nds-arm7");
+	pfd[1].fd = find_input("nds-keypad");
+	pfd[0].events = pfd[1].events = POLLIN;
+	if (!top || !bot || pfd[0].fd < 0) {
 		fprintf(stderr, "draw: need /dev/fb0, /dev/fb1 and the nds-arm7 input device\n");
 		return 1;
 	}
 
+	signal(SIGSEGV, on_signal);
+	signal(SIGBUS, on_signal);
+	signal(SIGILL, on_signal);
+	signal(SIGTERM, on_signal);
+	signal(SIGINT, on_signal);
 	tty = ioctl(0, KDSETMODE, KD_GRAPHICS) ? open("/dev/tty0", O_RDWR) : 0;
 	if (tty > 0 && ioctl(tty, KDSETMODE, KD_GRAPHICS))
 		perror("draw: KD_GRAPHICS");
@@ -239,13 +285,31 @@ int main(int argc, char **argv)
 	bot_pad();
 	bw = byte_writes(&seen);
 
+	memset(ring, 0, sizeof(ring));
 	end = time(NULL) + secs;
+	next_beat = now_ms();
 	while (!secs || time(NULL) < end) {
-		int n, i;
+		int n;
 
-		if (poll(&pfd, 1, 200) <= 0)
+		if (now_ms() - next_beat >= 0) {
+			heartbeat(beat++);
+			next_beat += 250;
+		}
+		if (poll(pfd, pfd[1].fd < 0 ? 1 : 2, 50) <= 0)
 			continue;
-		n = read(pfd.fd, ev, sizeof(ev));
+		if (pfd[1].fd >= 0 && (pfd[1].revents & POLLIN)) {
+			n = read(pfd[1].fd, ev, sizeof(ev));
+			for (i = 0; i < n / (int)sizeof(ev[0]); i++)
+				if (ev[i].type == EV_KEY && ev[i].value == 1 &&
+				    (ev[i].code == KEY_BACKSPACE ||
+				     ev[i].code == KEY_ESC)) {
+					how = "button";
+					goto done;
+				}
+		}
+		if (!(pfd[0].revents & POLLIN))
+			continue;
+		n = read(pfd[0].fd, ev, sizeof(ev));
 		for (i = 0; i < n / (int)sizeof(ev[0]); i++) {
 			if (ev[i].type == EV_ABS && ev[i].code == ABS_X)
 				x = ev[i].value;
@@ -255,7 +319,13 @@ int main(int argc, char **argv)
 				pen = ev[i].value;
 			if (ev[i].type != EV_SYN || ev[i].code != SYN_REPORT)
 				continue;
+			ring[reports % 32].x = x;
+			ring[reports % 32].y = y;
+			ring[reports % 32].pen = pen;
+			ring[reports % 32].ms = now_ms();
 			reports++;
+			if (pen && was && abs(x - lx) + abs(y - ly) > 48)
+				jumps++;
 			if (pen && !was && x >= EXIT_X && y < 32) {
 				how = "tap";
 				goto done;
@@ -285,5 +355,15 @@ done:
 	printf("draw: VRAM byte writes: %s (0x%04x)\n", bw, seen);
 	printf("draw: %d touch reports, %d strokes, exit by %s\n",
 	       reports, strokes, how);
+	printf("draw: %d jumps over 48 px; last reports: /tmp/draw.log\n",
+	       jumps);
+	log = fopen("/tmp/draw.log", "w");
+	if (log) {
+		fprintf(log, "byte writes: %s (0x%04x)\nms x y pen\n", bw, seen);
+		for (i = reports > 32 ? reports - 32 : 0; i < reports; i++)
+			fprintf(log, "%d %d %d %d\n", ring[i % 32].ms,
+				ring[i % 32].x, ring[i % 32].y, ring[i % 32].pen);
+		fclose(log);
+	}
 	return 0;
 }
