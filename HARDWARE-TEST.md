@@ -32,6 +32,7 @@ fault message, or `mputest exit` with a non-zero code but no "no fault" line).
    - **X = space, Y = `/`.** These two can't be tested in the emulator, so they're the new part.
 3. **Touch accuracy:** tap the edge keys (`` ` ``, `DEL`, `ESC`, `>`) and check that the right key lights up orange.
 4. Optional: `cat /proc/interrupts` shows `nds-arm7` counting up while you tap.
+5. Optional: `dmesg | grep cr=` should show `cr=0004507d` (ITCM on, DTCM off, set by our boot stub).
 
 ## What to report
 

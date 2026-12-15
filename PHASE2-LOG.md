@@ -73,3 +73,12 @@ What the top screen shows:
 **Follow-up the same day:** touch accuracy is good, and Rich typed and ran `uname`, `ls`, `top` and others on the on-screen keyboard. **That meets the Phase 2 exit: typing at a shell on a DS Lite.**
 
 Still unconfirmed on hardware: X (space), Y (`/`) and the lid switch.
+
+### ITCM fix (same day)
+- `stub9.S` now sets the TCMs itself before jumping to the kernel:
+  - ITCM region register (c9, c1, 1) = 0x20: base 0, size field 16 = 512 << 16 = 32 MB, mirroring the 32 KB;
+  - c1 bit 18 set (ITCM on);
+  - bits 16, 17 and 19 cleared (DTCM off, TCM load modes off).
+- DeSmuME now reads `cr=0004107d`. Hardware should read `0004507d`; bit 14, round-robin replacement, is still the loader's choice and harmless.
+- New boot-test check `tcm`: ITCM on, DTCM off. 15 checks; CI run 49648762644 passes.
+- Not yet re-run on the DS Lite.
