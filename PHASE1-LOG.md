@@ -121,3 +121,38 @@ It also works as a general "what's on the screen" tool for the harness.
 - DeSmuME only (DS mode). It can't check MPU enforcement or caches; see the previous entry.
 - Not wired into a CI service; the project has no remote repo yet. It runs anywhere with Docker.
 - The checks depend on the inittab's boot-time lines (`free`, `uptime`, `dmesg`, `mputest`). Change them together.
+
+## 2026-12-15: GitHub repo and CI
+
+- Repo: **github.com/mranthropology/dslinux-modernization** (private).
+- `.github/workflows/boot-test.yml` runs on every push to `main`, on pull requests and on demand:
+  1. free disk space;
+  2. restore or build the toolchain;
+  3. fetch and patch Linux (`PREPARE_ONLY=1 ./build.sh`);
+  4. `./userland.sh`, `./boot.sh`;
+  5. `./test-boot.sh`;
+  6. upload `out/test/`, the `.nds` and the config as the `boot-test` artifact.
+- The work tree is a host directory (`WORKVOL=$PWD/work`) in place of the Docker volume, so the toolchain (368 MB: `x-tools` + `src`) can go in the Actions cache. It's keyed on `docker/build-toolchain.sh` and `docker/Dockerfile`, so changing either rebuilds it.
+
+### First green run (run 3)
+| Step | Time |
+|---|---|
+| Toolchain from scratch (2-core runner) | 40 min |
+| Fetch + patch Linux | 21 s |
+| uClibc + BusyBox + ROMfs | 52 s |
+| Kernel + DTB + stubs + `.nds` | 1 min 49 s |
+| Boot test | 23 s, **9/9 PASS** |
+
+**Reproducibility check:** the kernel, DTB and stubs in CI's from-scratch `.nds` are **byte-identical** to the local build. So patches 0001–0004 plus `kernel/src` reproduce the hand-edited work tree exactly. Only ROMfs bytes differ: the size is the same, and each FLAT header carries a build date.
+
+### What broke on the way
+1. **Run 1:** out of disk in crosstool-ng's final GCC build (13 GB free on the runner). Fix: delete preinstalled .NET/Android/GHC/CodeQL/Boost first, which gives 34 GB free.
+2. **Run 2:** `gmplib.org` served `gmp-6.3.0.tar.xz` with a bad SHA-512, and crosstool-ng aborts instead of trying the next mirror. Three fixes:
+   - GNU mirrors now come first for GMP, MPFR and MPC (`build-toolchain.sh`).
+   - The failure was hidden by `./toolchain.sh | tail` without `pipefail`, so the job now uses `shell: bash` (`-eo pipefail`).
+   - The empty result had been cached. The cache is now saved only after `gcc` and `elf2flt` are checked; the bad entry was deleted.
+
+### Cached runs
+With the toolchain restored from cache, a run takes about **4 minutes**:
+- restore 7 s, then fetch and patch, userland, kernel and the boot test (9/9 PASS);
+- the disk cleanup (3 min) now runs only when the toolchain has to be built.
