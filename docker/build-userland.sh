@@ -58,7 +58,7 @@ cat > $R/etc/inittab <<'TAB'
 ::sysinit:/bin/echo 'Moose Linux (mainline 7.3.9) on the Nintendo DS'
 ::sysinit:/usr/bin/free -k
 ::sysinit:/bin/sh -c 'sleep 1; echo uptime: $(cat /proc/uptime); grep -E "nds|NDS" /proc/interrupts'
-::sysinit:/bin/sh -c 'dmesg | grep -E "cr=|CPU:"; /bin/mputest; echo mputest exit $?; cat /tmp/bench'
+::sysinit:/bin/sh -c 'dmesg | grep -E "cr=|CPU:"; cat /tmp/bench'
 tty1::respawn:-/bin/sh
 TAB
 echo 'export PATH=/bin:/sbin; export PS1="nds:\w# "' > $R/etc/profile

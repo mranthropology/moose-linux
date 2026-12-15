@@ -17,10 +17,7 @@ flashcart or the console. To get out, hold the power button.
 | Kernel | Text appears; a few lines, then the init output | Keyboard appears with "Moose Linux" at the top |
 | Ready | `Moose Linux (mainline 7.3.9) on the Nintendo DS`, memory, uptime, interrupt counts, then a `/ #` prompt | On-screen keyboard |
 
-**mputest** runs at boot and reads hardware registers from user mode. On the DS
-the memory protection unit should stop it, so expect it to be **killed** (a
-fault message, or `mputest exit` with a non-zero code but no "no fault" line).
-"no fault, read 0x…" means the protection isn't working on hardware.
+**mputest** (memory-protection check) no longer runs at boot; it passed on a DS Lite twice. To run it by hand, type `mputest`. On the DS the MPU should stop it: the kernel prints `Unhandled fault: vector exception (0x000) at 0x00000000` (the ARM946 can't report the real cause or address) and it exits with 139. "no fault, read 0x…" would mean the protection isn't working.
 
 ## Things to try at the prompt
 
@@ -42,4 +39,4 @@ fault message, or `mputest exit` with a non-zero code but no "no fault" line).
   - **Solid red:** the ROMfs wasn't loaded where expected.
   - **Solid green and stuck:** the kernel didn't start, or crashed before the console came up.
   - **Text that stops**, or `Kernel panic`: a photo of the top screen.
-- A photo of both screens at the prompt, and what the keyboard, X/Y and mputest did.
+- A photo of both screens at the prompt, and and what the keyboard and X/Y did.
