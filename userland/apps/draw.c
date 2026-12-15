@@ -1,0 +1,289 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * draw: the desktop groundwork in one small program (Phase 8, milestone 1).
+ *
+ * - Maps both screens: /dev/fb0 (top, 8 bpp paletted, 512-byte rows) and
+ *   /dev/fb1 (bottom, 16 bpp BGR555 with bit 15 set, 512-byte rows).
+ * - Takes them over: KD_GRAPHICS stops the console drawing on the top
+ *   screen; opening fb1 makes the on-screen keyboard step aside.
+ * - Reads the stylus from /dev/input (the "nds-arm7" device): strokes are
+ *   drawn on the bottom screen, and a marker on the top screen follows it.
+ * - Checks how VRAM takes 8-bit writes (the DS may ignore them).
+ *
+ * Tap the red box (top right of the bottom screen) to quit, or give
+ * "-t SECONDS" to quit on its own. On exit the console and the keyboard
+ * come back, and a summary is printed.
+ */
+#include <fcntl.h>
+#include <linux/fb.h>
+#include <linux/input.h>
+#include <linux/kd.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+
+#define W	256
+#define H	192
+#define RGB(r, g, b)	(0x8000 | ((b) << 10) | ((g) << 5) | (r))	/* 0-31 */
+#define C_PAD	RGB(3, 3, 5)
+#define C_PEN	RGB(31, 28, 4)
+#define C_EXIT	RGB(24, 4, 4)
+#define C_WHITE	RGB(31, 31, 31)
+#define EXIT_X	(W - 32)		/* exit box: x >= EXIT_X, y < 32 */
+#define PAL0	16			/* top palette: 16 bars, then white */
+#define P_WHITE	(PAL0 + 16)
+
+static volatile unsigned short *top, *bot;	/* halfword access only */
+static int top_row, bot_row;			/* row length in halfwords */
+static size_t bot_len;
+
+/* top screen, 8 bpp: two pixels per halfword, so read-modify-write */
+static void top_px(int x, int y, int c)
+{
+	volatile unsigned short *p = top + y * top_row + x / 2;
+
+	if (x < 0 || x >= W || y < 0 || y >= H)
+		return;
+	*p = x & 1 ? (*p & 0x00ff) | (c << 8) : (*p & 0xff00) | c;
+}
+
+static int bar(int x)
+{
+	return PAL0 + x / 16;
+}
+
+static void top_bars(void)
+{
+	int x, y;
+
+	for (y = 0; y < H; y++)
+		for (x = 0; x < W; x += 2)
+			top[y * top_row + x / 2] = bar(x) | bar(x) << 8;
+}
+
+/* marker on the top screen mirroring the stylus; old one painted over */
+static void top_marker(int x, int y, int on)
+{
+	int i, j;
+
+	for (j = -3; j <= 3; j++)
+		for (i = -3; i <= 3; i++)
+			top_px(x + i, y + j, on ? P_WHITE : bar(x + i));
+}
+
+static void bot_fill(int x0, int y0, int w, int h, unsigned short c)
+{
+	int x, y;
+
+	for (y = y0; y < y0 + h; y++)
+		for (x = x0; x < x0 + w; x++)
+			bot[y * bot_row + x] = c;
+}
+
+static void bot_dot(int x, int y, unsigned short c)
+{
+	if (x < 0 || y < 0 || x > W - 2 || y > H - 2)
+		return;
+	bot_fill(x, y, 2, 2, c);
+}
+
+static void bot_line(int x0, int y0, int x1, int y1, unsigned short c)
+{
+	int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+	int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+	int e = dx + dy;
+
+	for (;;) {
+		bot_dot(x0, y0, c);
+		if (x0 == x1 && y0 == y1)
+			break;
+		if (2 * e >= dy) {
+			e += dy;
+			x0 += sx;
+		}
+		if (2 * e <= dx) {
+			e += dx;
+			y0 += sy;
+		}
+	}
+}
+
+static void bot_pad(void)
+{
+	int i;
+
+	bot_fill(0, 0, W, H, C_PAD);
+	bot_fill(EXIT_X, 0, 32, 32, C_EXIT);
+	for (i = 8; i < 24; i++) {		/* an X in the exit box */
+		bot_dot(EXIT_X + i, i, C_WHITE);
+		bot_dot(EXIT_X + 31 - i, i, C_WHITE);
+	}
+}
+
+/* 16 hues around the colour wheel, then white */
+static void top_palette(int fd)
+{
+	unsigned short r[17], g[17], b[17];
+	struct fb_cmap cmap = { PAL0, 17, r, g, b, NULL };
+	int i;
+
+	for (i = 0; i < 16; i++) {
+		int h = i * 6 * 256 / 16, f = h & 255, s = h >> 8;
+		int up = f * 257, down = 65535 - f * 257;
+		int v[6][3] = {
+			{ 65535, up, 0 }, { down, 65535, 0 }, { 0, 65535, up },
+			{ 0, down, 65535 }, { up, 0, 65535 }, { 65535, 0, down },
+		};
+		r[i] = v[s][0];
+		g[i] = v[s][1];
+		b[i] = v[s][2];
+	}
+	r[16] = g[16] = b[16] = 65535;
+	if (ioctl(fd, FBIOPUTCMAP, &cmap))
+		perror("draw: FBIOPUTCMAP");
+}
+
+/* What does an 8-bit store to VRAM do? Off-screen in fb1 (row 200). */
+static const char *byte_writes(unsigned short *seen)
+{
+	volatile unsigned short *p = bot + 200 * bot_row;
+
+	*p = 0x1234;
+	*(volatile unsigned char *)p = 0xab;
+	*seen = *p;
+	*p = 0;
+	if (*seen == 0x12ab)
+		return "work";
+	if (*seen == 0x1234)
+		return "ignored";
+	if (*seen == 0xabab)
+		return "doubled";
+	return "odd";
+}
+
+static void *map_fb(const char *dev, int *fd, int *row, size_t *len,
+		    struct fb_var_screeninfo *var)
+{
+	struct fb_fix_screeninfo fix;
+	void *p;
+
+	*fd = open(dev, O_RDWR);
+	if (*fd < 0 || ioctl(*fd, FBIOGET_FSCREENINFO, &fix) ||
+	    ioctl(*fd, FBIOGET_VSCREENINFO, var)) {
+		perror(dev);
+		return NULL;
+	}
+	p = mmap(NULL, fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, *fd, 0);
+	if (p == MAP_FAILED) {
+		perror("draw: mmap");
+		return NULL;
+	}
+	*row = fix.line_length / 2;
+	*len = fix.smem_len;
+	return p;
+}
+
+static int find_touch(void)
+{
+	char path[24], name[32];
+	int i, fd;
+
+	for (i = 0; i < 8; i++) {
+		snprintf(path, sizeof(path), "/dev/input/event%d", i);
+		fd = open(path, O_RDONLY | O_NONBLOCK);
+		if (fd < 0)
+			continue;
+		if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) > 0 &&
+		    !strcmp(name, "nds-arm7"))
+			return fd;
+		close(fd);
+	}
+	return -1;
+}
+
+int main(int argc, char **argv)
+{
+	struct fb_var_screeninfo var0, var1;
+	struct input_event ev[16];
+	struct pollfd pfd;
+	int fb0, fb1, tty, secs = 0, reports = 0, strokes = 0;
+	int x = 0, y = 0, pen = 0, was = 0, lx = 0, ly = 0, mx = -10, my = -10;
+	const char *how = "timeout", *bw;
+	unsigned short seen;
+	size_t top_len;
+	time_t end;
+
+	if (argc == 3 && !strcmp(argv[1], "-t"))
+		secs = atoi(argv[2]);
+	top = map_fb("/dev/fb0", &fb0, &top_row, &top_len, &var0);
+	bot = map_fb("/dev/fb1", &fb1, &bot_row, &bot_len, &var1);
+	pfd.fd = find_touch();
+	pfd.events = POLLIN;
+	if (!top || !bot || pfd.fd < 0) {
+		fprintf(stderr, "draw: need /dev/fb0, /dev/fb1 and the nds-arm7 input device\n");
+		return 1;
+	}
+
+	tty = ioctl(0, KDSETMODE, KD_GRAPHICS) ? open("/dev/tty0", O_RDWR) : 0;
+	if (tty > 0 && ioctl(tty, KDSETMODE, KD_GRAPHICS))
+		perror("draw: KD_GRAPHICS");
+	var0.xoffset = var0.yoffset = 0;		/* console may have panned */
+	ioctl(fb0, FBIOPAN_DISPLAY, &var0);
+	top_palette(fb0);
+	top_bars();
+	bot_pad();
+	bw = byte_writes(&seen);
+
+	end = time(NULL) + secs;
+	while (!secs || time(NULL) < end) {
+		int n, i;
+
+		if (poll(&pfd, 1, 200) <= 0)
+			continue;
+		n = read(pfd.fd, ev, sizeof(ev));
+		for (i = 0; i < n / (int)sizeof(ev[0]); i++) {
+			if (ev[i].type == EV_ABS && ev[i].code == ABS_X)
+				x = ev[i].value;
+			else if (ev[i].type == EV_ABS && ev[i].code == ABS_Y)
+				y = ev[i].value;
+			else if (ev[i].type == EV_KEY && ev[i].code == BTN_TOUCH)
+				pen = ev[i].value;
+			if (ev[i].type != EV_SYN || ev[i].code != SYN_REPORT)
+				continue;
+			reports++;
+			if (pen && !was && x >= EXIT_X && y < 32) {
+				how = "tap";
+				goto done;
+			}
+			if (pen) {
+				if (was) {
+					bot_line(lx, ly, x, y, C_PEN);
+				} else {
+					bot_dot(x, y, C_PEN);
+					strokes++;
+				}
+				top_marker(mx, my, 0);
+				top_marker(x, y, 1);
+				mx = x;
+				my = y;
+				lx = x;
+				ly = y;
+			}
+			was = pen;
+		}
+	}
+done:
+	munmap((void *)bot, bot_len);		/* the mapping holds fb1 open */
+	close(fb1);				/* the keyboard comes back */
+	ioctl(tty, KDSETMODE, KD_TEXT);		/* and the console */
+	printf("draw: fb0 at %p, fb1 at %p\n", (void *)top, (void *)bot);
+	printf("draw: VRAM byte writes: %s (0x%04x)\n", bw, seen);
+	printf("draw: %d touch reports, %d strokes, exit by %s\n",
+	       reports, strokes, how);
+	return 0;
+}

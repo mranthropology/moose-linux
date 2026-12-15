@@ -48,6 +48,8 @@ ${CROSS}gcc -mcpu=arm946e-s -Os -nostdlib -ffreestanding -Wl,-elf2flt -Wl,--buil
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/hello1 $U/tests/hello1.c
 rm -f $R/bin/*.gdb
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/mputest $U/tests/mputest.c
+# draw: both screens + stylus from user space (Phase 8 milestone 1)
+${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/draw $U/apps/draw.c
 rm -f $R/bin/*.gdb
 file $R/bin/hello0 $R/bin/hello1
 file $R/bin/hello1 | grep -q " ram" && { echo "FAIL: hello1 would load to RAM"; exit 1; }

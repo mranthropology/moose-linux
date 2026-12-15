@@ -30,6 +30,11 @@ flashcart or the console. To get out, hold the power button.
 3. **Touch accuracy:** tap the edge keys (`` ` ``, `DEL`, `ESC`, `>`) and check that the right key lights up orange.
 4. Optional: `cat /proc/interrupts` shows `nds-arm7` counting up while you tap.
 5. Optional: `dmesg | grep cr=` should show `cr=0004507d` (ITCM on, DTCM off, set by our boot stub).
+6. **Both screens from a program:** type `draw` and press `RET`.
+   - The top screen turns into colour bars, and the bottom into a dark drawing pad with a red X box in its top right corner.
+   - Draw on the pad with the stylus: yellow lines should follow it, and a white square on the top screen should follow along.
+   - Tap the red X. The console and the keyboard should come back, with three `draw:` lines.
+   - **The line `draw: VRAM byte writes: ...` is the main thing to report.** It says what the DS does with 8-bit writes to video memory; the emulator says `ignored`.
 
 ## What to report
 
@@ -39,4 +44,5 @@ flashcart or the console. To get out, hold the power button.
   - **Solid red:** the ROMfs wasn't loaded where expected.
   - **Solid green and stuck:** the kernel didn't start, or crashed before the console came up.
   - **Text that stops**, or `Kernel panic`: a photo of the top screen.
-- A photo of both screens at the prompt, and and what the keyboard and X/Y did.
+- A photo of both screens at the prompt, and what the keyboard and X/Y did.
+- What `draw` did, and a photo of its three `draw:` lines.

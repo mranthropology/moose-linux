@@ -36,8 +36,12 @@ config FB_NDS
 	bool "Top-screen framebuffer with hardware scrolling"
 	depends on ARCH_NDS && FB
 	select FB_IOMEM_HELPERS
+	select FB_PROVIDE_GET_FB_UNMAPPED_AREA
 	default y
 	help
+	  /dev/fb0 is the top screen and, with the on-screen keyboard, /dev/fb1
+	  the bottom one; both can be mmap()ed (no-MMU direct mapping).
+
 	  The top screen as an 8-bit 512x512 bitmap background in VRAM
 	  banks A and B, panned by the hardware, so the framebuffer console
 	  scrolls without redrawing the screen. Needs

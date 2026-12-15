@@ -35,6 +35,17 @@ tap() {
   xdotool mousemove $((272 + $1)) $((300 + $2)) mousedown 1; sleep 0.2; xdotool mouseup 1
 }
 prompts() { grep -c '^/ #' $T/$1.txt; }
+# both NAME: screenshot both screens (top above bottom) to $T/NAME.png
+both() { xwd -root -silent | convert xwd:- -crop 256x384+272+108 +repage $T/$1.png; }
+# px NAME X Y: "r,g,b" of a pixel in $T/NAME.png (bottom screen starts at y=192)
+px() { convert $T/$1.png -crop 1x1+$2+$3 -format '%[fx:int(255*r)],%[fx:int(255*g)],%[fx:int(255*b)]' info:; }
+# drag X0 Y X1: stylus stroke along bottom-screen row Y
+drag() {
+  xdotool mousemove $((272 + $1)) $((300 + $2)) mousedown 1
+  for x in $(seq $1 8 $3); do xdotool mousemove $((272 + x)) $((300 + $2)); sleep 0.03; done
+  xdotool mouseup 1
+}
+yellow() { echo "$1" | awk -F, '{exit !($1 > 200 && $2 > 180 && $3 < 100)}'; }
 
 RESULT=0
 check() {  # check NAME CONDITION-EXIT-STATUS DETAIL
@@ -98,6 +109,19 @@ if [ $booted = 0 ]; then
   sleep 1.5; screen osk
   grep -q '^/ # echo hi$' $T/osk.txt && grep -q '^hi$' $T/osk.txt && osk_ok=0
 fi
+# 5. Desktop groundwork (Phase 8 milestone 1): /bin/draw maps both screens,
+#    takes the bottom one from the keyboard, follows the stylus via evdev
+draw_ok=1; draw_px=; top_px=; back_px=
+if [ $booted = 0 ]; then
+  for xy in 80,132 88,108 48,132 56,108 236,132; do	# d r a w RET
+    tap ${xy%,*} ${xy#*,}; sleep 0.3
+  done
+  sleep 2; drag 40 100 200; sleep 1; both draw
+  draw_px=$(px draw 120 292); top_px=$(px draw 200 100)
+  tap 240 12; sleep 2; screen drawn; both drawn
+  back_px=$(px drawn 120 292)
+  grep -q 'exit by tap' $T/drawn.txt && draw_ok=0
+fi
 # 3. Debug channel: kernel messages reach the host without the screen
 grep -vE '^(ALSA lib|Failed to Initialize|Microphone init|DeSmuME [0-9]|/usr/games)' $T/emu.log > $T/kernel.log
 grep -q 'Linux version 7' $T/kernel.log; check debug-log $? "$(grep -c . $T/kernel.log) lines in kernel.log"
@@ -108,6 +132,12 @@ echo "$pens" | awk '{ok = NF == 4 && ($1-100)^2 <= 4 && ($2-50)^2 <= 4 && ($3-20
 check touch $? "taps at 100,50 and 200,60 read as: ${pens:-none}"
 grep -q 'on-screen keyboard on the bottom screen' $T/kernel.log && [ $osk_ok = 0 ]
 check osk-typing $? "typed 'echo hi' + RET on the bottom screen"
+grep -q 'MPU region 3: BG VRAM' $T/kernel.log && grep -q 'fb1: 256x192, 16 bpp' $T/kernel.log && [ $draw_ok = 0 ]
+check draw-run $? "$(grep '^draw: ' $T/drawn.txt 2>/dev/null | tr '\n' ' ')"
+yellow "$draw_px" && [ "$(echo "$top_px" | awk -F, '{print ($1 > 240 && $2 > 240 && $3 > 240)}')" = 1 ]
+check draw-stylus $? "stroke on the bottom screen: $draw_px; marker on top: $top_px"
+grep -q 'bottom screen handed to draw' $T/kernel.log && grep -q 'bottom screen back to the keyboard' $T/kernel.log && ! yellow "$back_px"
+check draw-handback $? "keyboard redrawn after draw (pixel now $back_px)"
 [ $RESULT = 0 ] && echo "RESULT: PASS" || echo "RESULT: FAIL"
 } | tee $T/result.txt
 

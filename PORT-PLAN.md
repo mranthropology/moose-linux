@@ -170,7 +170,7 @@ Revised 2026-12-15 after reading Nugget's `desktop/README.md`, `userland/nugdesk
 
 **Small steps that pay off before any desktop:**
 1. ~~**Hardware-scrolled console.** Move the top screen from VRAM display mode to an engine-A bitmap background, and give the framebuffer driver hardware panning. Scrolling then costs a register write, not a 96 KB copy, so `top`, `ls` and `dmesg` would draw much faster.~~ **Done 2026-12-15** (`mach-nds/fb.c`): 8-bit 512×512 background in VRAM A+B; 300 lines of output went from 1.55 s to 0.78 s in DeSmuME.
-2. **Let a program take the bottom screen.** Hide the on-screen keyboard when the console is put in graphics mode (`KDSETMODE KD_GRAPHICS`, as NugDesk does), and bring it back afterwards.
+2. ~~**Let a program take the bottom screen.**~~ **Done 2026-12-15**, differently: the bottom screen is `/dev/fb1`, and the keyboard steps aside while a program holds it open (not on `KD_GRAPHICS`, which belongs to the top screen's console). Part of milestone 1 below.
 3. **Scripted input for tests,** like `NUGDESK_SCRIPT`: a test harness that drives the desktop through a file, without emulator timing. The emulator taps (`tap@X,Y`) already cover the kernel side.
 
 ### Phase 9: Distribution
@@ -214,3 +214,15 @@ Revised 2026-12-15 after reading Nugget's `desktop/README.md`, `userland/nugdesk
 - Mackerel-08 (the 68000 port Nugget started from): https://github.com/crmaykish/mackerel-linux · https://hackaday.io/project/183861-mackerel-68k-linux-sbcs
 - No-MMU ARMv4/v5 removal: https://lists.infradead.org/pipermail/linux-arm-kernel/2022-March/724350.html · https://lore.kernel.org/linux-arm-kernel/20220316211315.2819835-1-arnd@kernel.org/T/ · https://phoronix.com/news/Linux-Drop-Old-ARM-2027 · https://phoronix.com/news/Clearing-Old-ARM-Code-Challenge · https://lwn.net/Articles/1101211/
 - ARM FDPIC GCC series (not used, for reference): https://gcc.gnu.org/pipermail/gcc-patches/2019-August/528800.html
+
+### Phase 8 milestones (PDA-style layout, chosen 2026-12-15)
+
+Rich chose a PDA-style layout over Nugget's overlapping windows: the front app full screen on top; launcher, task switcher and keyboard on the bottom. The structure follows NugDesk: one desktop process drawing straight to the screens, apps as separate small programs sending it batched drawing over pipes.
+
+1. ~~**Groundwork.**~~ **Done 2026-12-15** (emulator; hardware pending). See `PHASE8-LOG.md`.
+   - Both screens can be mapped by programs (`/dev/fb0`, `/dev/fb1`).
+   - The keyboard hands the bottom screen over and takes it back.
+   - Touch, keys and lid are readable through `/dev/input/event*`.
+   - `/bin/draw` exercises all of it.
+2. **Desktop core:** launcher on the bottom screen, full-screen apps on top, a terminal app (needs ptys back), task switching.
+3. **SDK and apps:** app library and protocol, system monitor, settings, a game; scripted input for tests.

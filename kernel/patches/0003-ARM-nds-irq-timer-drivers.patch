@@ -1,7 +1,7 @@
 diff -urN a/arch/arm/mach-nds/Kconfig b/arch/arm/mach-nds/Kconfig
---- a/arch/arm/mach-nds/Kconfig	2026-12-15 21:32:17.895031043 +0000
-+++ b/arch/arm/mach-nds/Kconfig	2026-12-15 21:32:17.901030886 +0000
-@@ -6,7 +6,39 @@
+--- a/arch/arm/mach-nds/Kconfig	2026-12-15 23:17:46.795906146 +0000
++++ b/arch/arm/mach-nds/Kconfig	2026-12-15 23:17:46.802906130 +0000
+@@ -6,7 +6,43 @@
  	select USE_OF
  	select NO_IOPORT_MAP
  	select SPARSE_IRQ
@@ -35,15 +35,19 @@ diff -urN a/arch/arm/mach-nds/Kconfig b/arch/arm/mach-nds/Kconfig
 +	bool "Top-screen framebuffer with hardware scrolling"
 +	depends on ARCH_NDS && FB
 +	select FB_IOMEM_HELPERS
++	select FB_PROVIDE_GET_FB_UNMAPPED_AREA
 +	default y
 +	help
++	  /dev/fb0 is the top screen and, with the on-screen keyboard, /dev/fb1
++	  the bottom one; both can be mmap()ed (no-MMU direct mapping).
++
 +	  The top screen as an 8-bit 512x512 bitmap background in VRAM
 +	  banks A and B, panned by the hardware, so the framebuffer console
 +	  scrolls without redrawing the screen. Needs
 +	  FRAMEBUFFER_CONSOLE_LEGACY_ACCELERATION for fbcon to pan.
 diff -urN a/arch/arm/mach-nds/Makefile b/arch/arm/mach-nds/Makefile
---- a/arch/arm/mach-nds/Makefile	2026-12-15 21:32:17.895031043 +0000
-+++ b/arch/arm/mach-nds/Makefile	2026-12-15 21:32:17.900030913 +0000
+--- a/arch/arm/mach-nds/Makefile	2026-12-15 23:17:46.795906146 +0000
++++ b/arch/arm/mach-nds/Makefile	2026-12-15 23:17:46.800906135 +0000
 @@ -1,2 +1,5 @@
  # SPDX-License-Identifier: GPL-2.0-only
 -obj-y := nds.o
@@ -53,7 +57,7 @@ diff -urN a/arch/arm/mach-nds/Makefile b/arch/arm/mach-nds/Makefile
 +obj-$(CONFIG_NDS_NOCASH_CONSOLE) += nocash.o
 diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 --- a/arch/arm/mach-nds/arm7.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/arm7.c	2026-12-15 21:32:17.902030860 +0000
++++ b/arch/arm/mach-nds/arm7.c	2026-12-15 23:17:46.802906130 +0000
 @@ -0,0 +1,228 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -285,7 +289,7 @@ diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 +builtin_platform_driver(nds_arm7_driver);
 diff -urN a/arch/arm/mach-nds/fb.c b/arch/arm/mach-nds/fb.c
 --- a/arch/arm/mach-nds/fb.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/fb.c	2026-12-15 21:32:17.904030808 +0000
++++ b/arch/arm/mach-nds/fb.c	2026-12-15 23:17:46.803906128 +0000
 @@ -0,0 +1,175 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -464,7 +468,7 @@ diff -urN a/arch/arm/mach-nds/fb.c b/arch/arm/mach-nds/fb.c
 +builtin_platform_driver(nds_fb_driver);
 diff -urN a/arch/arm/mach-nds/irq.c b/arch/arm/mach-nds/irq.c
 --- a/arch/arm/mach-nds/irq.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/irq.c	2026-12-15 21:32:17.900030913 +0000
++++ b/arch/arm/mach-nds/irq.c	2026-12-15 23:17:46.800906135 +0000
 @@ -0,0 +1,100 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -568,7 +572,7 @@ diff -urN a/arch/arm/mach-nds/irq.c b/arch/arm/mach-nds/irq.c
 +IRQCHIP_DECLARE(nds_irq, "nintendo,nds-irq", nds_irq_of_init);
 diff -urN a/arch/arm/mach-nds/keypad.c b/arch/arm/mach-nds/keypad.c
 --- a/arch/arm/mach-nds/keypad.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/keypad.c	2026-12-15 21:32:17.900030913 +0000
++++ b/arch/arm/mach-nds/keypad.c	2026-12-15 23:17:46.801906133 +0000
 @@ -0,0 +1,110 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -681,9 +685,9 @@ diff -urN a/arch/arm/mach-nds/keypad.c b/arch/arm/mach-nds/keypad.c
 +MODULE_DESCRIPTION("Nintendo DS ARM9 buttons");
 +MODULE_LICENSE("GPL");
 diff -urN a/arch/arm/mach-nds/nds.c b/arch/arm/mach-nds/nds.c
---- a/arch/arm/mach-nds/nds.c	2026-12-15 21:32:17.895031043 +0000
-+++ b/arch/arm/mach-nds/nds.c	2026-12-15 21:32:17.900030913 +0000
-@@ -1,9 +1,9 @@
+--- a/arch/arm/mach-nds/nds.c	2026-12-15 23:17:46.795906146 +0000
++++ b/arch/arm/mach-nds/nds.c	2026-12-15 23:17:46.801906133 +0000
+@@ -1,12 +1,48 @@
  // SPDX-License-Identifier: GPL-2.0-only
  /*
 - * Nintendo DS / DSi (ARM9 side) machine stub.
@@ -694,11 +698,50 @@ diff -urN a/arch/arm/mach-nds/nds.c b/arch/arm/mach-nds/nds.c
 + * Everything is probed from the device tree: the interrupt controller
 + * (irq.c, via irqchip_init) and the timers (timer.c, via timer_probe).
   */
++#include <linux/init.h>
++#include <linux/printk.h>
++
  #include <asm/mach/arch.h>
  
++/*
++ * MPU region 3: the 2D engines' background VRAM, 0x06000000-0x063fffff,
++ * read/write from user mode, uncached, never executable. Programs then
++ * draw on the screens through mmap() of /dev/fb0 (top, engine A, VRAM A+B
++ * at 0x06000000) and /dev/fb1 (bottom, engine B, VRAM C at 0x06200000).
++ * proc-arm946.S leaves user mode only RAM (rw) and the ROMfs (r); I/O
++ * registers, palettes and the rest of VRAM stay privileged.
++ *
++ * On a one-user handheld this is the DSLinux trade: any program can scribble
++ * on the screens, but not on hardware registers or the kernel.
++ */
++#define VRAM_BG_BASE	0x06000000
++#define REGION_4MB	(21 << 1)		/* size 2^(21+1) */
++#define AP_SHIFT_R3	12
++#define AP_USER_RW	3
++
++static int __init nds_mpu_vram(void)
++{
++	u32 dap;
++
++	asm volatile("mcr p15, 0, %0, c6, c3, 0"
++		     : : "r" (VRAM_BG_BASE | REGION_4MB | 1));
++	asm volatile("mrc p15, 0, %0, c5, c0, 2" : "=r" (dap));
++	dap &= ~(0xf << AP_SHIFT_R3);
++	dap |= AP_USER_RW << AP_SHIFT_R3;
++	asm volatile("mcr p15, 0, %0, c5, c0, 2" : : "r" (dap));
++	/* instruction permissions for region 3 stay 0: no execution */
++	pr_info("nds: MPU region 3: BG VRAM %#x-%#x open to user mode\n",
++		VRAM_BG_BASE, VRAM_BG_BASE + (4 << 20) - 1);
++	return 0;
++}
++early_initcall(nds_mpu_vram);
++
+ static const char *const nds_dt_compat[] __initconst = {
+ 	"nintendo,nds",
+ 	"nintendo,dsi",
 diff -urN a/arch/arm/mach-nds/nds.h b/arch/arm/mach-nds/nds.h
 --- a/arch/arm/mach-nds/nds.h	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/nds.h	2026-12-15 21:32:17.902030860 +0000
++++ b/arch/arm/mach-nds/nds.h	2026-12-15 23:17:46.803906128 +0000
 @@ -0,0 +1,12 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +#ifndef __MACH_NDS_H
@@ -714,7 +757,7 @@ diff -urN a/arch/arm/mach-nds/nds.h b/arch/arm/mach-nds/nds.h
 +#endif
 diff -urN a/arch/arm/mach-nds/nocash.c b/arch/arm/mach-nds/nocash.c
 --- a/arch/arm/mach-nds/nocash.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/nocash.c	2026-12-15 21:32:17.901030886 +0000
++++ b/arch/arm/mach-nds/nocash.c	2026-12-15 23:17:46.802906130 +0000
 @@ -0,0 +1,137 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -855,8 +898,8 @@ diff -urN a/arch/arm/mach-nds/nocash.c b/arch/arm/mach-nds/nocash.c
 +console_initcall(nocash_init);
 diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 --- a/arch/arm/mach-nds/osk.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/osk.c	2026-12-15 21:32:17.902030860 +0000
-@@ -0,0 +1,279 @@
++++ b/arch/arm/mach-nds/osk.c	2026-12-15 23:17:46.804906126 +0000
+@@ -0,0 +1,409 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Nintendo DS: on-screen keyboard on the bottom (touch) screen.
@@ -868,11 +911,20 @@ diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 + *
 + * Shift and Ctrl latch for the next key (tap Shift, then a letter). Holding
 + * a key repeats it (EV_REP).
++ *
++ * The same screen is /dev/fb1 (with CONFIG_FB_NDS): 16 bpp BGR555, bit 15
++ * set for an opaque pixel, rows 512 bytes apart. While a program holds it
++ * open the keyboard steps aside: it stops drawing and ignores touches (the
++ * program reads them from /dev/input). When the last program closes it, the
++ * keyboard redraws itself and takes touches again.
 + */
++#include <linux/fb.h>
 +#include <linux/font.h>
 +#include <linux/input.h>
 +#include <linux/io.h>
 +#include <linux/platform_device.h>
++#include <linux/sched.h>
++#include <linux/spinlock.h>
 +#include <linux/string.h>
 +
 +#include "nds.h"
@@ -944,6 +996,8 @@ diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 +	const struct font_desc *font;
 +	const struct osk_key *down;	/* key under the pen, if any */
 +	bool shift, ctrl;		/* latched for the next key */
++	spinlock_t lock;		/* touches (IRQ) vs. hand-over */
++	int users;			/* programs holding /dev/fb1 */
 +};
 +
 +static bool osk_is_shift(const struct osk_key *k)
@@ -1019,6 +1073,15 @@ diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 +			osk_draw_key(o, &osk_rows[r][i]);
 +}
 +
++static void osk_draw_screen(struct nds_osk *o)
++{
++	osk_fill(o, 0, 0, W, H, C_BG);
++	osk_text(o, 8, 8, "Moose Linux", C_TEXT);
++	osk_text(o, 8, 26, "tap a key to type", C_DIM);
++	osk_text(o, 8, 44, "SHIFT/CTRL: next key", C_DIM);
++	osk_draw_all(o);
++}
++
 +static const struct osk_key *osk_hit(int x, int y)
 +{
 +	int r = (y - KB_Y) / ROW_H, i, u;
@@ -1051,14 +1114,18 @@ diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 +void nds_osk_touch(struct nds_osk *o, bool pen, int x, int y)
 +{
 +	const struct osk_key *k;
++	unsigned long flags;
 +
 +	if (!o)
 +		return;
++	spin_lock_irqsave(&o->lock, flags);
++	if (o->users)
++		goto out;		/* a program has the screen */
 +	k = o->down;
 +	if (pen && !k) {
 +		k = osk_hit(x, y);
 +		if (!k)
-+			return;
++			goto out;
 +		o->down = k;
 +		if (osk_is_shift(k)) {
 +			o->shift = !o->shift;
@@ -1082,7 +1149,113 @@ diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 +		else
 +			osk_draw_key(o, k);
 +	}
++out:
++	spin_unlock_irqrestore(&o->lock, flags);
 +}
++
++#if IS_ENABLED(CONFIG_FB_NDS)
++/* fbcon opens with user == 0 and is not mapped to fb1; count programs only */
++static int osk_fb_open(struct fb_info *info, int user)
++{
++	struct nds_osk *o = info->par;
++	unsigned long flags;
++	bool first;
++
++	if (!user)
++		return 0;
++	spin_lock_irqsave(&o->lock, flags);
++	first = !o->users++;
++	if (first) {
++		if (o->down && !osk_is_shift(o->down) &&
++		    o->down->code != KEY_LEFTCTRL)
++			osk_send(o, o->down, false);	/* don't leave it held */
++		o->down = NULL;
++		o->shift = o->ctrl = false;
++	}
++	spin_unlock_irqrestore(&o->lock, flags);
++	if (first)
++		fb_info(info, "bottom screen handed to %s\n", current->comm);
++	return 0;
++}
++
++static int osk_fb_release(struct fb_info *info, int user)
++{
++	struct nds_osk *o = info->par;
++	unsigned long flags;
++	bool last;
++
++	if (!user)
++		return 0;
++	spin_lock_irqsave(&o->lock, flags);
++	last = !--o->users;
++	if (last)
++		osk_draw_screen(o);	/* a few ms with interrupts off */
++	spin_unlock_irqrestore(&o->lock, flags);
++	if (last)
++		fb_info(info, "bottom screen back to the keyboard\n");
++	return 0;
++}
++
++static const struct fb_ops osk_fb_ops = {
++	.owner		= THIS_MODULE,
++	FB_DEFAULT_IOMEM_OPS,
++	.fb_open	= osk_fb_open,
++	.fb_release	= osk_fb_release,
++};
++
++/*
++ * fb1 because fb.o links (and so registers its driver and probes the top
++ * screen) before arm7.o, whose probe calls this.
++ */
++static int osk_fb_register(struct platform_device *pdev, struct nds_osk *o)
++{
++	struct resource *res;
++	struct fb_info *info;
++	int err;
++
++	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "sub-bg");
++	info = framebuffer_alloc(0, &pdev->dev);
++	if (!res || !info)
++		return -ENOMEM;
++	info->par = o;
++	info->fbops = &osk_fb_ops;
++	info->screen_base = o->fb;
++	info->screen_size = resource_size(res);
++
++	strscpy(info->fix.id, "nds-fb-bottom", sizeof(info->fix.id));
++	info->fix.smem_start = res->start;
++	info->fix.smem_len = resource_size(res);
++	info->fix.type = FB_TYPE_PACKED_PIXELS;
++	info->fix.visual = FB_VISUAL_TRUECOLOR;
++	info->fix.line_length = 2 * W;
++	info->fix.accel = FB_ACCEL_NONE;
++
++	info->var.xres = info->var.xres_virtual = W;
++	info->var.yres = info->var.yres_virtual = H;
++	info->var.bits_per_pixel = 16;
++	info->var.red = (struct fb_bitfield){ 0, 5, 0 };
++	info->var.green = (struct fb_bitfield){ 5, 5, 0 };
++	info->var.blue = (struct fb_bitfield){ 10, 5, 0 };
++	info->var.transp = (struct fb_bitfield){ 15, 1, 0 };
++	info->var.activate = FB_ACTIVATE_NOW;
++	info->var.height = info->var.width = -1;
++	info->var.vmode = FB_VMODE_NONINTERLACED;
++
++	err = register_framebuffer(info);
++	if (err) {
++		framebuffer_release(info);
++		return err;
++	}
++	fb_info(info, "%dx%d, 16 bpp (bottom screen, shared with the keyboard)\n",
++		W, H);
++	return 0;
++}
++#else
++static int osk_fb_register(struct platform_device *pdev, struct nds_osk *o)
++{
++	return 0;
++}
++#endif
 +
 +struct nds_osk *nds_osk_probe(struct platform_device *pdev)
 +{
@@ -1101,6 +1274,7 @@ diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 +	if (IS_ERR(sub) || IS_ERR(vramcnt) || IS_ERR(powcnt) || IS_ERR(o->fb))
 +		return ERR_PTR(-ENODEV);
 +	o->font = find_font("MINI4x6");
++	spin_lock_init(&o->lock);
 +
 +	/* Engine B on, VRAM C as its BG memory, BG3 a 16-bit 256x256 bitmap */
 +	writew(readw(powcnt) | POW_2D_B, powcnt);
@@ -1114,11 +1288,7 @@ diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 +	writel(0, sub + BG3X_SUB);
 +	writel(0, sub + BG3Y_SUB);
 +
-+	osk_fill(o, 0, 0, W, H, C_BG);
-+	osk_text(o, 8, 8, "Moose Linux", C_TEXT);
-+	osk_text(o, 8, 26, "tap a key to type", C_DIM);
-+	osk_text(o, 8, 44, "SHIFT/CTRL: next key", C_DIM);
-+	osk_draw_all(o);
++	osk_draw_screen(o);
 +
 +	o->input = devm_input_allocate_device(dev);
 +	if (!o->input)
@@ -1134,11 +1304,14 @@ diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 +	if (err)
 +		return ERR_PTR(err);
 +	dev_info(dev, "on-screen keyboard on the bottom screen\n");
++	err = osk_fb_register(pdev, o);
++	if (err)
++		dev_warn(dev, "no /dev/fb1 for the bottom screen: %d\n", err);
 +	return o;
 +}
 diff -urN a/arch/arm/mach-nds/timer.c b/arch/arm/mach-nds/timer.c
 --- a/arch/arm/mach-nds/timer.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/timer.c	2026-12-15 21:32:17.900030913 +0000
++++ b/arch/arm/mach-nds/timer.c	2026-12-15 23:17:46.800906135 +0000
 @@ -0,0 +1,158 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*

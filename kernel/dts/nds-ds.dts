@@ -89,7 +89,7 @@
 		compatible = "nintendo,nds-arm7";
 		reg = <0x04000180 0x10>, <0x04100000 0x4>, <0x027ffc80 0x70>,
 		      <0x04001000 0x40>, <0x04000242 0x1>, <0x04000304 0x2>,
-		      <0x06200000 0x18000>;
+		      <0x06200000 0x20000>;
 		reg-names = "ipc", "fifo-recv", "user-settings",
 			    "sub-engine", "vramcnt-c", "powcnt", "sub-bg";
 		interrupts = <18>;
