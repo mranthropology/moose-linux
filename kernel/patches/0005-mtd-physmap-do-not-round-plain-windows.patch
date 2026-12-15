@@ -1,0 +1,38 @@
+mtd: physmap: do not round plain windows down to a power of two
+
+Since gpio-addr-flash.c was merged into physmap-core.c (v5.1), every window is
+sized BIT(fls64(size) - 1), the largest power of two that fits. That is
+what a GPIO-extended window needs, but a plain window loses the rest of
+its resource: a 448 KiB "mtd-ram" window becomes a 256 KiB MTD, and a
+filesystem image in it fails to mount.
+
+Use the resource size when there are no address GPIOs, as physmap did
+before the merge. win_order is only read by the GPIO accessors.
+
+Found while bringing up the Nintendo DS (ROMfs root in a RAM window) on
+7.3.9.
+
+--- a/drivers/mtd/maps/physmap-core.c	2026-12-15 20:08:43.737288163 +0000
++++ b/drivers/mtd/maps/physmap-core.c	2026-12-15 20:08:43.817952482 +0000
+@@ -513,10 +513,17 @@
+ 		if (!info->maps[i].phys)
+ 			info->maps[i].phys = res->start;
+ 
+-		info->win_order = fls64(resource_size(res)) - 1;
+-		info->maps[i].size = BIT(info->win_order +
+-					 (info->gpios ?
+-					  info->gpios->ndescs : 0));
++		/*
++		 * Only GPIO-extended windows need a power-of-two size; a plain
++		 * window is exactly the resource.
++		 */
++		if (info->gpios) {
++			info->win_order = fls64(resource_size(res)) - 1;
++			info->maps[i].size = BIT(info->win_order +
++						 info->gpios->ndescs);
++		} else {
++			info->maps[i].size = resource_size(res);
++		}
+ 
+ 		info->maps[i].map_priv_1 = (unsigned long)dev;
+ 

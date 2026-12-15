@@ -1,7 +1,8 @@
 #!/bin/bash
 # In the dsl-emu container: boot /out/$ROM in DeSmuME, read the top screen as
 # text (screen2text.py), and check that the system came up. Exit 0 = pass.
-# Results: /out/test/{boot,keys}.txt and .png, /out/test/result.txt.
+# Results: /out/test/{boot,keys}.txt and .png, /out/test/result.txt,
+# /out/test/kernel.log (kernel messages from the nocash debug console).
 #   BOOT_TIMEOUT  seconds to wait for the shell prompt (default 40)
 #   MIN_FREE_KB   lowest acceptable "free" at boot (default 1200)
 ROM=${ROM:-dslinux-ds.nds}
@@ -13,7 +14,8 @@ export DISPLAY=:99 SDL_AUDIODRIVER=dummy PATH=$PATH:/usr/games
 
 Xvfb :99 -screen 0 800x600x24 >/dev/null 2>&1 &
 sleep 2
-desmume-cli --disable-sound /out/$ROM > $T/emu.log 2>&1 &
+# Line-buffered: the kernel's debug console (nocash) prints to stdout.
+stdbuf -oL desmume-cli --disable-sound /out/$ROM > $T/emu.log 2>&1 &
 EMU=$!
 
 # screen NAME: screenshot the top screen to $T/NAME.png and $T/NAME.txt
@@ -75,6 +77,10 @@ if [ $booted = 0 ]; then
 else
   check keypad 1 "skipped, no prompt"
 fi
+# 3. Debug channel: kernel messages reach the host without the screen
+grep -vE '^(ALSA lib|Failed to Initialize|Microphone init|DeSmuME [0-9]|/usr/games)' $T/emu.log > $T/kernel.log
+grep -q 'Linux version 7' $T/kernel.log; check debug-log $? "$(grep -c . $T/kernel.log) lines in kernel.log"
+! grep -qE 'Kernel panic|Oops|Unable to handle|BUG:' $T/kernel.log; check no-panic-log $? ""
 [ $RESULT = 0 ] && echo "RESULT: PASS" || echo "RESULT: FAIL"
 } | tee $T/result.txt
 

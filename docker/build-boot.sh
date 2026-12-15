@@ -24,7 +24,12 @@ grep -E ' (_text|_end)$' $O/System.map
 END=$(awk '$3=="_end"{print $1}' $O/System.map)
 [ $((16#$END)) -lt $((0x02240000)) ] || { echo "FAIL: kernel _end 0x$END runs into the DTB at 0x02240000"; exit 1; }
 cp $O/arch/arm/boot/Image /out/Image-boot; cp $O/System.map /out/System.map-boot
-$O/scripts/dtc/dtc -q -I dts -O dtb -o /out/nds-ds.dtb /kernel/dts/nds-ds.dts
+# ROMfs window = ROMfs size rounded up to 4 KiB (patch 0005 lets it be any size)
+RSZ=$(stat -c %s /out/rootfs.romfs)
+ROMFS_SIZE=$(printf '0x%08x' $(( (RSZ + 0xfff) & ~0xfff )))
+echo "ROMfs window: $ROMFS_SIZE ($RSZ bytes used)"
+cpp -nostdinc -undef -P -x assembler-with-cpp -DROMFS_SIZE=$ROMFS_SIZE /kernel/dts/nds-ds.dts \
+  | $O/scripts/dtc/dtc -q -I dts -O dtb -o /out/nds-ds.dtb -
 B=/tmp/boot; mkdir -p $B
 ${CROSS}gcc -mcpu=arm946e-s -nostdlib -Wl,-Ttext=0x02000000 -DDTB_ADDR=0x02240000 -DKERNEL_ADDR=0x02008000 -DROMFS_ADDR=0x02280000 -o $B/stub9.elf /boot/stub9.S
 ${CROSS}gcc -mcpu=arm7tdmi -nostdlib -Wl,-Ttext=0x037F8000 -o $B/stub7.elf /boot/stub7.S

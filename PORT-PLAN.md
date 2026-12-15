@@ -94,7 +94,7 @@ Userland: thread-free uClibc-ng + BusyBox (FLAT via elf2flt)        [Nugget]
 2. ~~`arch/arm/mach-nds`: board file, IME/IE/IF interrupt controller, clocksource/clockevent on the hardware timers (cascade the 16-bit timers).~~ **Done 2026-12-15** (386 lines including the ARM9 keypad driver): sleep works, the timer runs at 100 Hz, and A/B/D-pad/L/R/Start/Select reach the shell. See `PHASE1-LOG.md`.
 3. Device tree: `nintendo-dsi.dts` + shared `nds.dtsi`, a `simple-framebuffer` node on VRAM.
 4. **Emulator test harness [Nugget `mame/`]:** scripted boot test, scripted key and touch input, screenshot capture and "screen stopped changing" detection, and a debug channel to the host (no$gba debug port or an emulator hook).
-   **Mostly done 2026-12-15:** `./test-boot.sh` (9 checks, exit status, screen read as exact text from the console font) and scripted button input. Still to do: touch input (needs the ARM7) and a host debug channel.
+   **Mostly done 2026-12-15:** `./test-boot.sh` (11 checks, exit status, screen read as exact text from the console font), scripted button input, and a host debug channel (`nocash` driver: the whole kernel log, every level, to DeSmuME's stdout → `out/test/kernel.log`). Still to do: touch input (needs the ARM7).
 5. **Kernel sampling profiler [Nugget `/proc/pcprof`]:** behind a config flag, for measuring only.
 - **Exit:** a CI-runnable script boots the image in an emulator and checks the shell prompt.
 

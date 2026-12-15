@@ -20,3 +20,14 @@ config ARCH_NDS
 config CPU_DCACHE_SIZE
 	hex
 	default 0x00001000 if ARCH_NDS
+
+config NDS_NOCASH_CONSOLE
+	bool "Emulator debug console (no$gba message output)"
+	depends on ARCH_NDS && PRINTK
+	default y
+	help
+	  Copy every kernel message, at every log level, to an emulator's
+	  debug log (no$gba, DeSmuME) through the no$gba "message" sequence.
+	  It polls the log buffer every 50 ms and flushes it on panic or
+	  oops. On hardware the sequence does nothing, but the polling still
+	  costs a little time: say N for hardware builds.

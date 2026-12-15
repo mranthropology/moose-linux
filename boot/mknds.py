@@ -12,7 +12,7 @@ ARM9_RAM = 0x02000000
 KERNEL = 0x02008000
 DTB = 0x02240000
 ROMFS = 0x02280000
-ROMFS_MAX = 0x00080000
+ROMFS_MAX = 0x00100000   # 1 MiB cap; RAM is given up only for what is used
 ARM7_RAM = 0x037F8000
 ARM9_ROM_OFF = 0x4000
 
@@ -38,7 +38,7 @@ def main():
     stub9, stub7, image, dtb, romfs, out = sys.argv[1:7]
     stub9, stub7, image, dtb, romfs = (open(p, "rb").read() for p in (stub9, stub7, image, dtb, romfs))
     if len(romfs) > ROMFS_MAX:
-        sys.exit(f"ROMfs is {len(romfs)} bytes; the DTS reserves {ROMFS_MAX}")
+        sys.exit(f"ROMfs is {len(romfs)} bytes; the cap is {ROMFS_MAX}")
     arm9 = bytearray()
     arm9 = place(arm9, ARM9_RAM, stub9, "stub")
     arm9 = place(arm9, KERNEL, image, "kernel")

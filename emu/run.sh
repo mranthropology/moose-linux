@@ -9,7 +9,8 @@ export DISPLAY=:99 SDL_AUDIODRIVER=dummy PATH=$PATH:/usr/games
 sleep 2
 which desmume-cli desmume 2>/dev/null
 EMU=$(command -v desmume-cli || command -v desmume)
-$EMU --disable-sound /out/$ROM > /out/emu.log 2>&1 &
+# Line-buffered: the kernel's debug console (nocash) prints to stdout.
+stdbuf -oL $EMU --disable-sound /out/$ROM > /out/emu.log 2>&1 &
 P=$!
 # KEYS="4:x 5:x": at each time (seconds after start), tap that X key name
 # into the emulator window. DeSmuME's default SDL bindings: A=x B=z
