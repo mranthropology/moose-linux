@@ -82,3 +82,31 @@ Still unconfirmed on hardware: X (space), Y (`/`) and the lid switch.
 - DeSmuME now reads `cr=0004107d`. Hardware should read `0004507d`; bit 14, round-robin replacement, is still the loader's choice and harmless.
 - New boot-test check `tcm`: ITCM on, DTCM off. 15 checks; CI run 49648762644 passes.
 - Not yet re-run on the DS Lite.
+
+## 2026-12-15: Hardware-scrolled console (`mach-nds/fb.c`)
+
+First of the near-term items from the revised Phase 8 (after Nugget's desktop notes).
+
+**Before:** `simple-framebuffer` on engine A's VRAM display mode (bank A at 0x06800000, 16 bpp). It can't pan, so fbcon used `SCROLL_REDRAW` and redrew every character on screen for each new line.
+
+**Now:** the driver `nintendo,nds-fb` replaces it.
+- **Display setup:** engine A in BG mode 5. BG2 is a rotation/scaling **8-bit 512×512 bitmap** (`BG2CNT` = bitmap \| size 3).
+  - It sits in VRAM banks **A + B**, mapped as engine-A BG memory at 0x06000000 (`VRAMCNT_A` = 0x81, `VRAMCNT_B` = 0x89). Bank B was unused.
+  - Rows are 512 bytes apart and only the left 256 pixels show.
+- **Panning:** `fb_pan_display` writes BG2Y (20.8 fixed point). The driver advertises `FBINFO_HWACCEL_YPAN | FBINFO_READS_FAST`, `ypanstep` 1 and `yres_virtual` 512.
+  - fbcon then picks `SCROLL_PAN_MOVE`: each line is a register write, plus one copy back to the top every 53 lines (512 / 6-px font).
+  - **This needs `CONFIG_FRAMEBUFFER_CONSOLE_LEGACY_ACCELERATION`.** Without it, `updatescrollmode_accel` is compiled out and fbcon always redraws.
+- **Colour:** fbcon's 16 colours go through `fb_setcolreg` into the engine-A BG palette at 0x05000000 (BGR555). As a side effect, red and blue are no longer swapped, as they were with simplefb's `x1r5g5b5`.
+- VRAM is cleared with 32-bit writes; the DS ignores byte writes to VRAM.
+- `FB_SIMPLE` is off.
+
+**Measured:** a new boot-time benchmark, `seq 1 300` timed with `/proc/uptime` (`scroll-bench`, check `scroll-speed`, 16 checks), in DeSmuME:
+
+| | 300 lines | per line |
+|---|---|---|
+| simplefb, 16 bpp, redraw | 1.55 s | 5.2 ms |
+| nds-fb, 8 bpp, hardware pan | 0.78 s | 2.6 ms |
+
+- **Panning confirmed:** a temporary log of pan calls showed the offset stepping 6 px per line, 240 → 162 → 84 → 6 → 246, wrapping every 53 lines.
+- What's left per line is seq, the tty layer, drawing one row of glyphs, and the cursor.
+- DeSmuME's timing is approximate; the hardware figure is still to come.

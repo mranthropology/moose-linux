@@ -169,7 +169,7 @@ Revised 2026-12-15 after reading Nugget's `desktop/README.md`, `userland/nugdesk
   - There's no pointer to draw. The in-kernel on-screen keyboard plays the part of Nugget's kernel-drawn pointer: input that keeps working while userland is busy.
 
 **Small steps that pay off before any desktop:**
-1. **Hardware-scrolled console.** Move the top screen from VRAM display mode to an engine-A bitmap background, and give the framebuffer driver hardware panning. Scrolling then costs a register write, not a 96 KB copy, so `top`, `ls` and `dmesg` would draw much faster.
+1. ~~**Hardware-scrolled console.** Move the top screen from VRAM display mode to an engine-A bitmap background, and give the framebuffer driver hardware panning. Scrolling then costs a register write, not a 96 KB copy, so `top`, `ls` and `dmesg` would draw much faster.~~ **Done 2026-12-15** (`mach-nds/fb.c`): 8-bit 512×512 background in VRAM A+B; 300 lines of output went from 1.55 s to 0.78 s in DeSmuME.
 2. **Let a program take the bottom screen.** Hide the on-screen keyboard when the console is put in graphics mode (`KDSETMODE KD_GRAPHICS`, as NugDesk does), and bring it back afterwards.
 3. **Scripted input for tests,** like `NUGDESK_SCRIPT`: a test harness that drives the desktop through a file, without emulator timing. The emulator taps (`tap@X,Y`) already cover the kernel side.
 

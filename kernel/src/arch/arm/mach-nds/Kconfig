@@ -31,3 +31,14 @@ config NDS_NOCASH_CONSOLE
 	  It polls the log buffer every 50 ms and flushes it on panic or
 	  oops. On hardware the sequence does nothing, but the polling still
 	  costs a little time: say N for hardware builds.
+
+config FB_NDS
+	bool "Top-screen framebuffer with hardware scrolling"
+	depends on ARCH_NDS && FB
+	select FB_IOMEM_HELPERS
+	default y
+	help
+	  The top screen as an 8-bit 512x512 bitmap background in VRAM
+	  banks A and B, panned by the hardware, so the framebuffer console
+	  scrolls without redrawing the screen. Needs
+	  FRAMEBUFFER_CONSOLE_LEGACY_ACCELERATION for fbcon to pan.

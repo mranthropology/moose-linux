@@ -48,7 +48,7 @@ for i in $(seq 1 $BOOT_TIMEOUT); do
   kill -0 $EMU 2>/dev/null || { echo "emulator exited"; break; }
   screen boot
   grep -qE 'Kernel panic|Oops|Unable to handle' $T/boot.txt && break
-  grep -q '^mputest exit' $T/boot.txt && tail -1 $T/boot.txt | grep -q '^/ #' && { booted=0; break; }
+  grep -q '^scroll-bench' $T/boot.txt && tail -1 $T/boot.txt | grep -q '^/ #' && { booted=0; break; }
 done
 B=$T/boot.txt
 {
@@ -71,6 +71,9 @@ else
   check caches-mpu 1 "no cr= line"
 fi
 
+sb=$(sed -n 's/^scroll-bench: 300 lines \([0-9.]*\) \([0-9.]*\).*/\1 \2/p' $B)
+ms=$(echo "$sb" | awk 'NF==2{printf "%d", ($2-$1)*1000/300}')
+[ -n "$ms" ]; check scroll-speed $? "console scroll: ${ms:-?} ms a line (300 lines of seq)"
 free=$(awk '$1=="Mem:"{print $4}' $B)
 [ "${free:-0}" -ge "$MIN_FREE_KB" ] 2>/dev/null; check free-memory $? "${free:-?} KB free (floor $MIN_FREE_KB)"
 

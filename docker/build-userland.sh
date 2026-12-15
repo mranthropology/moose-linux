@@ -54,10 +54,11 @@ file $R/bin/hello1 | grep -q " ram" && { echo "FAIL: hello1 would load to RAM"; 
 cat > $R/etc/inittab <<'TAB'
 ::sysinit:/bin/mount -t proc proc /proc
 ::sysinit:/bin/mount -t ramfs tmp /tmp
+::sysinit:/bin/sh -c 'a=$(cut -d" " -f1 /proc/uptime); seq 1 300; b=$(cut -d" " -f1 /proc/uptime); echo "scroll-bench: 300 lines $a $b" > /tmp/bench'
 ::sysinit:/bin/echo 'Moose Linux (mainline 7.3.9) on the Nintendo DS'
 ::sysinit:/usr/bin/free -k
 ::sysinit:/bin/sh -c 'sleep 1; echo uptime: $(cat /proc/uptime); grep -E "nds|NDS" /proc/interrupts'
-::sysinit:/bin/sh -c 'dmesg | grep -E "cr=|CPU:"; /bin/mputest; echo mputest exit $?'
+::sysinit:/bin/sh -c 'dmesg | grep -E "cr=|CPU:"; /bin/mputest; echo mputest exit $?; cat /tmp/bench'
 tty1::respawn:-/bin/sh
 TAB
 echo 'export PATH=/bin:/sbin; export PS1="nds:\w# "' > $R/etc/profile
