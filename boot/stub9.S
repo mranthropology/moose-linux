@@ -56,11 +56,25 @@ _start:
 	mov	r1, #0
 	mcr	p15, 0, r1, c7, c10, 4	@ drain write buffer
 
-	mrc	p15, 0, r1, c1, c0, 0	@ caches and MPU off, TCMs left on
+	/*
+	 * TCMs: set them ourselves rather than inherit the loader's choice.
+	 * The kernel uses low vectors (V clear), and on the DS only ITCM backs
+	 * address 0, so ITCM must be on there: base 0, 32 MB window
+	 * (size field 16: 512 << 16), mirroring the 32 KB. DTCM goes off: the
+	 * kernel doesn't use it, and a loader could have mapped it anywhere.
+	 * (A DS Lite flashcart left both on; DeSmuME maps ITCM at 0 whatever
+	 * the enable bit says, so the emulator can't catch this.)
+	 */
+	mov	r2, #0x20
+	mcr	p15, 0, r2, c9, c1, 1	@ ITCM region: base 0, 32 MB
+
+	mrc	p15, 0, r1, c1, c0, 0	@ caches and MPU off; ITCM on, DTCM off
 	bic	r1, r1, #0x1000		@ I-cache
 	bic	r1, r1, #0x0005		@ MPU, D-cache
 	bic	r1, r1, #0x2000		@ low vectors (0 = ITCM): firmware leaves V set, which
 				@ sends exceptions to the BIOS at 0xFFFF0000
+	bic	r1, r1, #0x000b0000	@ DTCM off (16), TCM load modes off (17, 19)
+	orr	r1, r1, #0x00040000	@ ITCM on (18)
 	mcr	p15, 0, r1, c1, c0, 0
 	mov	r1, #0
 	mcr	p15, 0, r1, c7, c5, 0	@ invalidate I-cache

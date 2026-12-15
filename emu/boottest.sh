@@ -66,6 +66,7 @@ cr=$(sed -n 's/.*cr=\([0-9a-f]*\).*/\1/p' $B)
 if [ -n "$cr" ]; then
   [ $(( 0x$cr & 0x1005 )) = $((0x1005)) ]; check caches-mpu $? "cr=$cr: I-cache, D-cache, MPU on"
   [ $(( 0x$cr & 0x2000 )) = 0 ]; check low-vectors $? "cr=$cr: V bit clear"
+  [ $(( 0x$cr & 0x50000 )) = $((0x40000)) ]; check tcm $? "cr=$cr: ITCM on (backs the vectors at 0), DTCM off"
 else
   check caches-mpu 1 "no cr= line"
 fi
