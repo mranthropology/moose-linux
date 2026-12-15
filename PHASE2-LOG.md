@@ -1,0 +1,48 @@
+# Phase 2 log: input and the first hardware build (DS Lite)
+
+## 2026-12-15: ARM7 firmware, touch, on-screen keyboard
+
+**Retarget:** Rich has a DS Lite with a slot-1 flashcart and no DSi. Phase 2 now targets the DS/DS Lite; the DSi is deferred (`PORT-PLAN.md`).
+
+### ARM7 companion firmware (`boot/arm7/`, replaces `stub7.S`)
+- Freestanding C plus a small `start.S`, built with the same Debian cross GCC as the kernel, `-mcpu=arm7tdmi -marm`. **No BlocksDS/libnds**, and no libgcc: Debian's is ARMv5, and the build fails on any ARMv5 instruction (`blx`, `clz`, `ldrd`, ...). 452 bytes.
+- Polls once a frame, paced by VCOUNT, with no IRQs:
+  - touchscreen ADC through the SPI touch controller (commands 0xD4/0x94, 12-bit, read twice after pen-down);
+  - KEYXY: X, Y, pen, hinge.
+- Sends one 32-bit word per change over the IPC FIFO. Protocol v1 is in `boot/arm7/arm7.h`:
+  - HELLO (type 1): the protocol version;
+  - INPUT (type 2): X, Y, pen and lid flags, plus 12-bit ADC x/y.
+- It uses the no$gba message sequence too: `arm7: firmware v1 running` lands in `kernel.log`.
+
+### Linux (`mach-nds/arm7.c`, DT node `nintendo,nds-arm7`)
+- FIFO receive IRQ 18; the handler drains the FIFO.
+- Input device `nds-arm7`: BTN_TOUCH plus ABS_X/Y in pixels, X = `KEY_SPACE`, Y = `KEY_SLASH`, `SW_LID`.
+- **Touch calibration** comes from the firmware user settings that the loader leaves at 0x027FFC80, inside the top 64 KB the kernel never uses. Pixels = linear interpolation between the two calibration points.
+  - Those points' screen positions are **1-based**. Without the `-1`, every tap read one pixel off: (100,50) became (101,51).
+  - With it, taps read exactly.
+- Logs `pen down at x,y (adc ...)` at info level. That only goes to the debug log; the screen stays at loglevel 5.
+
+### On-screen keyboard (`mach-nds/osk.c`)
+- **Bottom screen setup:** engine B, mode 5, BG3 as a 256×256 16-bit bitmap in VRAM bank C (VRAMCNT_C = 0x84), POWCNT1 bit 9.
+  - First try: BG3CNT = 0x0084 showed a 128×128 bitmap, stretched. The size bits (14-15) must be 1 for 256×256: **0x4084**.
+- **Layout:** 5 rows of 24 px, keys in 8 px units, 32 per row. Labels use the console's 4×6 font at 2×.
+  - Rows: digits + DEL, TAB/qwerty/`\`, CTRL/asdf/RET, SHIFT/zxcv/SHIFT, then ESC/SPACE/arrows.
+- **Behaviour:**
+  - A tap presses, lifting releases; the pressed key turns orange.
+  - SHIFT and CTRL latch for one key (shown blue). SHIFT redraws the labels in their shifted forms.
+  - EV_REP gives auto-repeat while the stylus is held.
+- The input device is `nds-osk`. The console's keyboard handler types what it sends, so nothing in userland is needed.
+- A name clash cost one build: a `KEY_H` row-height macro silently redefined the `h` keycode.
+- **Cost:** kernel image +16 KB; free memory at the prompt 1,604 → 1,568 KB.
+
+### Test harness
+- `emu/run.sh` takes `KEYS="7:tap@X,Y"`, and `boottest.sh` has a `tap X Y` helper. Both move the mouse to the bottom screen (window offset 272,300) and click.
+- 3 new checks, 14 in all:
+  - `arm7-link`: the HELLO arrived;
+  - `touch`: taps at (100,50) and (200,60) read back exactly;
+  - `osk-typing`: tap `echo hi` + RET; the screen must show `/ # echo hi` then `hi`.
+- **Not testable in DeSmuME:** X, Y and the lid. A KEYXY trace in the ARM7 firmware showed the value stuck at 0x7F with every key pressed (`s`, `a`, BackSpace, others), while the pen bit in the same register works. This desmume-cli build doesn't feed those bits. They wait for hardware.
+
+### Hardware build
+- `mknds.py` now fills the header fields that ndstool sets and some loaders read: device capacity (4 MB for 3.1 MB), ROM transfer settings at 0x60/0x64, and the secure-area delay at 0x6E. There's still no Nintendo logo.
+- `HARDWARE-TEST.md`: how to run it, what each failure looks like (black / red / green / stuck text), what to try, and what to report. mputest should **fault** on hardware, since the MPU blocks user-mode I/O.

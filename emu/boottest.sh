@@ -1,7 +1,7 @@
 #!/bin/bash
 # In the dsl-emu container: boot /out/$ROM in DeSmuME, read the top screen as
 # text (screen2text.py), and check that the system came up. Exit 0 = pass.
-# Results: /out/test/{boot,keys}.txt and .png, /out/test/result.txt,
+# Results: /out/test/{boot,keys,osk}.txt and .png, /out/test/result.txt,
 # /out/test/kernel.log (kernel messages from the nocash debug console).
 #   BOOT_TIMEOUT  seconds to wait for the shell prompt (default 40)
 #   MIN_FREE_KB   lowest acceptable "free" at boot (default 1200)
@@ -83,17 +83,27 @@ else
   check keypad 1 "skipped, no prompt"
 fi
 # 3. Touch: ARM7 firmware -> IPC FIFO -> nds-arm7 driver, calibrated to pixels
+#    (both taps above the on-screen keyboard, which starts at y=72)
+# 4. On-screen keyboard: type "echo hi" + RET with the stylus
+osk_ok=1
 if [ $booted = 0 ]; then
-  tap 100 50; sleep 0.5; tap 200 150; sleep 1
+  tap 100 50; sleep 0.5; tap 200 60; sleep 1
+  for xy in 72,108 88,156 128,132 168,108 96,180 128,132 152,108 236,132; do
+    tap ${xy%,*} ${xy#*,}; sleep 0.3
+  done
+  sleep 1.5; screen osk
+  grep -q '^/ # echo hi$' $T/osk.txt && grep -q '^hi$' $T/osk.txt && osk_ok=0
 fi
 # 3. Debug channel: kernel messages reach the host without the screen
 grep -vE '^(ALSA lib|Failed to Initialize|Microphone init|DeSmuME [0-9]|/usr/games)' $T/emu.log > $T/kernel.log
 grep -q 'Linux version 7' $T/kernel.log; check debug-log $? "$(grep -c . $T/kernel.log) lines in kernel.log"
 ! grep -qE 'Kernel panic|Oops|Unable to handle|BUG:' $T/kernel.log; check no-panic-log $? ""
 grep -q 'ARM7 firmware up, protocol v1' $T/kernel.log; check arm7-link $? "$(grep -o 'protocol v[0-9]*' $T/kernel.log | head -1)"
-pens=$(sed -n 's/.*pen down at \([0-9]*\),\([0-9]*\).*/\1 \2/p' $T/kernel.log | tr '\n' ' ')
-echo "$pens" | awk '{ok = NF == 4 && ($1-100)^2 <= 4 && ($2-50)^2 <= 4 && ($3-200)^2 <= 4 && ($4-150)^2 <= 4; exit !ok}'
-check touch $? "taps at 100,50 and 200,150 read as: ${pens:-none}"
+pens=$(sed -n 's/.*pen down at \([0-9]*\),\([0-9]*\).*/\1 \2/p' $T/kernel.log | head -2 | tr '\n' ' ')
+echo "$pens" | awk '{ok = NF == 4 && ($1-100)^2 <= 4 && ($2-50)^2 <= 4 && ($3-200)^2 <= 4 && ($4-60)^2 <= 4; exit !ok}'
+check touch $? "taps at 100,50 and 200,60 read as: ${pens:-none}"
+grep -q 'on-screen keyboard on the bottom screen' $T/kernel.log && [ $osk_ok = 0 ]
+check osk-typing $? "typed 'echo hi' + RET on the bottom screen"
 [ $RESULT = 0 ] && echo "RESULT: PASS" || echo "RESULT: FAIL"
 } | tee $T/result.txt
 

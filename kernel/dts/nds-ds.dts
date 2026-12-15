@@ -82,12 +82,17 @@
 		reg = <0x04000130 0x2>;
 	};
 
-	/* IPC FIFO link to the ARM7 firmware (boot/arm7): touch, X/Y, lid.
-	 * Third range: firmware user settings (touch calibration), left in
-	 * main RAM by the loader. */
+	/* IPC FIFO link to the ARM7 firmware (boot/arm7): touch, X/Y, lid,
+	 * and the on-screen keyboard on the bottom screen (2D engine B, BG
+	 * bitmap in VRAM bank C). "user-settings": the firmware user settings
+	 * (touch calibration), left in main RAM by the loader. */
 	arm7@4000180 {
 		compatible = "nintendo,nds-arm7";
-		reg = <0x04000180 0x10>, <0x04100000 0x4>, <0x027ffc80 0x70>;
+		reg = <0x04000180 0x10>, <0x04100000 0x4>, <0x027ffc80 0x70>,
+		      <0x04001000 0x40>, <0x04000242 0x1>, <0x04000304 0x2>,
+		      <0x06200000 0x18000>;
+		reg-names = "ipc", "fifo-recv", "user-settings",
+			    "sub-engine", "vramcnt-c", "powcnt", "sub-bg";
 		interrupts = <18>;
 	};
 

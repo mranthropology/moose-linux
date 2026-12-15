@@ -21,6 +21,8 @@
 #include <linux/mod_devicetable.h>
 #include <linux/platform_device.h>
 
+#include "nds.h"
+
 #define IPCFIFOCNT		0x04
 #define  FIFO_SEND_CLEAR	BIT(3)
 #define  FIFO_RECV_EMPTY	BIT(8)
@@ -62,6 +64,7 @@ struct nds_arm7 {
 	void __iomem *recv;
 	struct input_dev *input;
 	struct nds_cal cal;
+	struct nds_osk *osk;
 	bool pen;
 };
 
@@ -77,13 +80,15 @@ static void nds_arm7_input(struct nds_arm7 *a, u32 w)
 {
 	struct input_dev *in = a->input;
 	bool pen = w & IN_PEN;
+	int x = 0, y = 0;
 
 	if (pen) {
 		const struct nds_cal *c = &a->cal;
-		int x = nds_cal_map(IN_ADC_X(w), c->adc_x1, c->adc_x2,
-				    c->scr_x1, c->scr_x2, SCREEN_W);
-		int y = nds_cal_map(IN_ADC_Y(w), c->adc_y1, c->adc_y2,
-				    c->scr_y1, c->scr_y2, SCREEN_H);
+
+		x = nds_cal_map(IN_ADC_X(w), c->adc_x1, c->adc_x2,
+				c->scr_x1, c->scr_x2, SCREEN_W);
+		y = nds_cal_map(IN_ADC_Y(w), c->adc_y1, c->adc_y2,
+				c->scr_y1, c->scr_y2, SCREEN_H);
 
 		input_report_abs(in, ABS_X, x);
 		input_report_abs(in, ABS_Y, y);
@@ -97,6 +102,7 @@ static void nds_arm7_input(struct nds_arm7 *a, u32 w)
 	input_report_key(in, KEY_SLASH, w & IN_Y);
 	input_report_switch(in, SW_LID, w & IN_LID);
 	input_sync(in);
+	nds_osk_touch(a->osk, pen, x, y);
 }
 
 static irqreturn_t nds_arm7_irq(int irq, void *data)
@@ -191,6 +197,12 @@ static int nds_arm7_probe(struct platform_device *pdev)
 	err = input_register_device(in);
 	if (err)
 		return err;
+
+	a->osk = nds_osk_probe(pdev);
+	if (IS_ERR(a->osk)) {
+		dev_warn(dev, "no on-screen keyboard: %pe\n", a->osk);
+		a->osk = NULL;
+	}
 
 	err = devm_request_irq(dev, irq, nds_arm7_irq, 0, "nds-arm7", a);
 	if (err)

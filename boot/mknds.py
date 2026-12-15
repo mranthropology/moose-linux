@@ -55,6 +55,15 @@ def main():
     hdr[0x10:0x12] = b"00"
     struct.pack_into("<IIII", hdr, 0x20, ARM9_ROM_OFF, ARM9_RAM, ARM9_RAM, len(arm9))
     struct.pack_into("<IIII", hdr, 0x30, arm7_off, ARM7_RAM, ARM7_RAM, len(stub7))
+    # Fields ndstool fills in and some flashcart loaders read: device capacity
+    # (128 KiB << n covers the file), normal/KEY1 ROM transfer settings, and
+    # the secure-area delay. No Nintendo logo: loaders for homebrew skip it.
+    cap = 0
+    while (0x20000 << cap) < total:
+        cap += 1
+    hdr[0x14] = cap
+    struct.pack_into("<II", hdr, 0x60, 0x00586000, 0x001808F8)
+    struct.pack_into("<H", hdr, 0x6E, 0x051E)
     struct.pack_into("<I", hdr, 0x80, total)
     struct.pack_into("<I", hdr, 0x84, 0x4000)
     struct.pack_into("<H", hdr, 0x15E, crc16(hdr[:0x15E]))

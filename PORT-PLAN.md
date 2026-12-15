@@ -100,11 +100,11 @@ Userland: thread-free uClibc-ng + BusyBox (FLAT via elf2flt)        [Nugget]
 
 ### Phase 2: Real hardware + input (DS/DS Lite)
 Retargeted 2026-12-15 from the DSi to a DS Lite with a slot-1 flashcart.
-1. **ARM7 companion firmware v1**, freestanding C built with the existing cross GCC (no BlocksDS): IPC FIFO protocol, touchscreen (SPI TSC, calibrated from the firmware user settings), X/Y buttons, lid switch. RTC and power later.
-2. **Linux side:** IPC FIFO driver (receive IRQ), input driver for touch, X/Y and the lid.
-3. **Emulator test:** stylus taps in the harness, checks that touch and X/Y reach Linux.
-4. **On-screen keyboard** on the bottom screen (sub-engine bitmap framebuffer).
-5. **Real hardware:** the direct-boot `.nds` from the flashcart. A `boot.nds` loader (BlocksDS, progress, decompression) only if the flashcart loader needs one.
+1. ~~**ARM7 companion firmware v1**, freestanding C built with the existing cross GCC (no BlocksDS): IPC FIFO protocol, touchscreen (SPI TSC, calibrated from the firmware user settings), X/Y buttons, lid switch. RTC and power later.~~ **Done 2026-12-15** (452 bytes). See `PHASE2-LOG.md`.
+2. ~~**Linux side:** IPC FIFO driver (receive IRQ), input driver for touch, X/Y and the lid.~~ **Done** (`mach-nds/arm7.c`).
+3. ~~**Emulator test:** stylus taps in the harness, checks that touch and X/Y reach Linux.~~ **Done** for touch and the keyboard (14 checks). DeSmuME's CLI never sets the ARM7's X/Y/lid bits, so those wait for hardware.
+4. ~~**On-screen keyboard** on the bottom screen (sub-engine bitmap framebuffer).~~ **Done** (`mach-nds/osk.c`).
+5. **Real hardware (next, needs Rich):** `HARDWARE-TEST.md`. The direct-boot `.nds` from the flashcart. A `boot.nds` loader (BlocksDS, progress, decompression) only if the flashcart loader needs one.
 - **Exit:** typing at a shell on a DS Lite.
 - Deferred: the DSi (`nintendo-dsi.dts`, SCFG, 16 MB) until there's hardware to test on.
 

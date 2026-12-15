@@ -5,7 +5,8 @@ kernel. Linux **7.3.9** boots on an emulated DS (4 MB) to a BusyBox shell,
 with interrupts, timers, buttons, caches and the MPU working.
 
 - [`PORT-PLAN.md`](PORT-PLAN.md): the phased plan
-- [`PHASE0-LOG.md`](PHASE0-LOG.md), [`PHASE1-LOG.md`](PHASE1-LOG.md): what was done, what broke, and why
+- [`PHASE0-LOG.md`](PHASE0-LOG.md), [`PHASE1-LOG.md`](PHASE1-LOG.md), [`PHASE2-LOG.md`](PHASE2-LOG.md): what was done, what broke, and why
+- [`HARDWARE-TEST.md`](HARDWARE-TEST.md): running the image on a DS Lite with a flashcart
 
 ![Shell prompt](out/phase1-caches-mpu.png)
 
@@ -16,7 +17,7 @@ with interrupts, timers, buttons, caches and the MPU working.
 | `kernel/patches/` | patches on top of Linux 7.3.9, applied in order |
 | `kernel/src/arch/arm/mach-nds/` | machine code (IRQ, timer, keypad); `docker/mkpatch.sh` turns it into patch 0003 |
 | `kernel/configs/`, `kernel/dts/` | config fragments and the device tree |
-| `boot/` | ARM9/ARM7 boot stubs and the `.nds` packer |
+| `boot/` | ARM9 boot stub, ARM7 companion firmware (`boot/arm7`), and the `.nds` packer |
 | `userland/` | BusyBox config, uClibc XIP support, test programs |
 | `docker/` | build image and the scripts that run inside it |
 | `emu/` | headless DeSmuME image, screen-to-text decoder, boot test |
