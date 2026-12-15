@@ -110,3 +110,10 @@ First of the near-term items from the revised Phase 8 (after Nugget's desktop no
 - **Panning confirmed:** a temporary log of pan calls showed the offset stepping 6 px per line, 240 → 162 → 84 → 6 → 246, wrapping every 53 lines.
 - What's left per line is seq, the tty layer, drawing one row of glyphs, and the cursor.
 - DeSmuME's timing is approximate; the hardware figure is still to come.
+
+### On hardware (DS Lite, same day)
+- Boots to the prompt with the new console. Text renders cleanly and the colours are right.
+- **`cr=0004507d`**: ITCM on and DTCM off, as stub9 now sets them. 0x4000 (round-robin replacement) still comes from the loader.
+- **`scroll-bench: 300 lines 3.28 4.08`**: 0.80 s, about 2.7 ms a line, the same as DeSmuME's 0.78 s. DeSmuME's timing is a fair guide here.
+- Free memory 1572 KB. `uname -a`: `Linux (none) 7.3.9 #58 ... armv5tel GNU/Linux`; no hostname is set.
+- mputest is still blocked by the MPU (exit 139). Its `Unhandled fault: vector exception (0x000) at 0x00000000` line is the kernel's generic message: the ARM946 has no fault status or address registers, so `nommu_early_abort` passes zeros.
