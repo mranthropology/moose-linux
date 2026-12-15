@@ -29,6 +29,11 @@ press() {
   xdotool windowfocus "$(xdotool search --name . 2>/dev/null | tail -1)" 2>/dev/null
   xdotool keydown "$1"; sleep 0.15; xdotool keyup "$1"
 }
+# tap X Y: stylus tap at bottom-screen pixel X,Y (bottom screen is below the top)
+tap() {
+  xdotool windowfocus "$(xdotool search --name . 2>/dev/null | tail -1)" 2>/dev/null
+  xdotool mousemove $((272 + $1)) $((300 + $2)) mousedown 1; sleep 0.2; xdotool mouseup 1
+}
 prompts() { grep -c '^/ #' $T/$1.txt; }
 
 RESULT=0
@@ -77,10 +82,18 @@ if [ $booted = 0 ]; then
 else
   check keypad 1 "skipped, no prompt"
 fi
+# 3. Touch: ARM7 firmware -> IPC FIFO -> nds-arm7 driver, calibrated to pixels
+if [ $booted = 0 ]; then
+  tap 100 50; sleep 0.5; tap 200 150; sleep 1
+fi
 # 3. Debug channel: kernel messages reach the host without the screen
 grep -vE '^(ALSA lib|Failed to Initialize|Microphone init|DeSmuME [0-9]|/usr/games)' $T/emu.log > $T/kernel.log
 grep -q 'Linux version 7' $T/kernel.log; check debug-log $? "$(grep -c . $T/kernel.log) lines in kernel.log"
 ! grep -qE 'Kernel panic|Oops|Unable to handle|BUG:' $T/kernel.log; check no-panic-log $? ""
+grep -q 'ARM7 firmware up, protocol v1' $T/kernel.log; check arm7-link $? "$(grep -o 'protocol v[0-9]*' $T/kernel.log | head -1)"
+pens=$(sed -n 's/.*pen down at \([0-9]*\),\([0-9]*\).*/\1 \2/p' $T/kernel.log | tr '\n' ' ')
+echo "$pens" | awk '{ok = NF == 4 && ($1-100)^2 <= 4 && ($2-50)^2 <= 4 && ($3-200)^2 <= 4 && ($4-150)^2 <= 4; exit !ok}'
+check touch $? "taps at 100,50 and 200,150 read as: ${pens:-none}"
 [ $RESULT = 0 ] && echo "RESULT: PASS" || echo "RESULT: FAIL"
 } | tee $T/result.txt
 

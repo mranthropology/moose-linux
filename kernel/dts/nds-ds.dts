@@ -82,6 +82,15 @@
 		reg = <0x04000130 0x2>;
 	};
 
+	/* IPC FIFO link to the ARM7 firmware (boot/arm7): touch, X/Y, lid.
+	 * Third range: firmware user settings (touch calibration), left in
+	 * main RAM by the loader. */
+	arm7@4000180 {
+		compatible = "nintendo,nds-arm7";
+		reg = <0x04000180 0x10>, <0x04100000 0x4>, <0x027ffc80 0x70>;
+		interrupts = <18>;
+	};
+
 	flash@2280000 {
 		compatible = "mtd-ram";
 		reg = <0x02280000 ROMFS_SIZE>;

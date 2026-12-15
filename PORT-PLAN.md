@@ -4,7 +4,7 @@ Drafted 2026-12-10, revised the same day with lessons from Nugget Linux. Status:
 
 ## Goal
 
-Run a current-generation mainline Linux kernel and a modern userland on the Nintendo DSi first, then on the DS/DS Lite, replacing DSLinux's uClinux 2.6.14 tree and its 2006-era toolchain. Build variants:
+Run a current-generation mainline Linux kernel and a modern userland on the Nintendo DS/DS Lite (the DSi later), replacing DSLinux's uClinux 2.6.14 tree and its 2006-era toolchain. Build variants:
 
 | Variant | Hardware | Contents |
 |---|---|---|
@@ -31,7 +31,7 @@ It, in turn, started from Colin Maykish's [Mackerel-08](https://github.com/crmay
   - DS: 4 MB main RAM. Nugget shows a mainline shell fits in 4 MB with careful work, so **ds-shell** is a real target, not a write-off.
   - DSi: 16 MB, four times the Mac Plus.
   - Slot-2 RAM carts: up to 32 MB on the slower 16-bit GBA bus.
-  - The DSi stays the first target because it's the easiest, not because the DS can't work.
+  - **Target order changed 2026-12-15:** the DS/DS Lite comes first. It's the hardware on hand (a DS Lite with a slot-1 flashcart), and Phase 0–1 already run on 4 MB. The DSi is deferred until there's a DSi to test on; melonDS's DSi mode also needs BIOS, firmware and NAND dumps from a real DSi.
 - **Two CPUs.** The ARM9 runs Linux. The ARM7 owns touch, sound, RTC, power, firmware flash and Wi-Fi, reachable only through the IPC FIFO. A companion ARM7 program is part of the port. Nugget has no equivalent, so this is new work with no template.
 - **No fork().** Userland must be no-MMU friendly: vfork only, FLAT binaries.
 
@@ -98,12 +98,15 @@ Userland: thread-free uClibc-ng + BusyBox (FLAT via elf2flt)        [Nugget]
 5. **Kernel sampling profiler [Nugget `/proc/pcprof`]:** behind a config flag, for measuring only.
 - **Exit:** a CI-runnable script boots the image in an emulator and checks the shell prompt.
 
-### Phase 2: Real hardware + input
-1. Physical DSi via Unlaunch / TWiLight Menu++ in DSi mode (SCFG unlocked).
-2. ARM7 companion firmware v1: FIFO protocol, touchscreen (SPI TSC), X/Y buttons, lid switch, RTC.
-3. Linux mailbox driver for the IPC FIFO; input driver; RTC driver.
-4. On-screen keyboard on the bottom screen.
-- **Exit:** typing at a shell on real hardware.
+### Phase 2: Real hardware + input (DS/DS Lite)
+Retargeted 2026-12-15 from the DSi to a DS Lite with a slot-1 flashcart.
+1. **ARM7 companion firmware v1**, freestanding C built with the existing cross GCC (no BlocksDS): IPC FIFO protocol, touchscreen (SPI TSC, calibrated from the firmware user settings), X/Y buttons, lid switch. RTC and power later.
+2. **Linux side:** IPC FIFO driver (receive IRQ), input driver for touch, X/Y and the lid.
+3. **Emulator test:** stylus taps in the harness, checks that touch and X/Y reach Linux.
+4. **On-screen keyboard** on the bottom screen (sub-engine bitmap framebuffer).
+5. **Real hardware:** the direct-boot `.nds` from the flashcart. A `boot.nds` loader (BlocksDS, progress, decompression) only if the flashcart loader needs one.
+- **Exit:** typing at a shell on a DS Lite.
+- Deferred: the DSi (`nintendo-dsi.dts`, SCFG, 16 MB) until there's hardware to test on.
 
 ### Phase 3: Memory tuning (the ds-shell variant)
 Nugget's patch is about 6,400 added lines, and much of it is core kernel tuning rather than drivers. Budget for the same kind of work:
