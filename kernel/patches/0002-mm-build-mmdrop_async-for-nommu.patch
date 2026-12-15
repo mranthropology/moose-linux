@@ -1,0 +1,57 @@
+From: DSLinux modernization (Phase 0)
+Subject: [PATCH] mm: build mmdrop_async() for !CONFIG_MMU (7.3.y regression)
+
+A 7.3.y stable backport of 44926897b6c2 ("mm/vma: drop mm asynchronously
+in vma_start_read()") moved mmdrop_async() from kernel/fork.c into
+mm/mmap_lock.c. In 7.3 that file still wraps most code in CONFIG_MMU
+(mainline dropped that with 47e725702b0b), so every no-MMU kernel fails
+to link: fork.c:free_signal_struct() -> undefined mmdrop_async.
+Move it after the CONFIG_MMU block.
+---
+diff --git a/mm/mmap_lock.c b/mm/mmap_lock.c
+--- a/mm/mmap_lock.c
++++ b/mm/mmap_lock.c
+@@ -526,22 +526,6 @@
+ EXPORT_SYMBOL(__mm_reset_vma_seqcounts);
+ #endif /* CONFIG_PER_VMA_LOCK */
+ 
+-static void mmdrop_async_fn(struct work_struct *work)
+-{
+-	struct mm_struct *mm;
+-
+-	mm = container_of(work, struct mm_struct, async_put_work);
+-	__mmdrop(mm);
+-}
+-
+-void mmdrop_async(struct mm_struct *mm)
+-{
+-	if (unlikely(atomic_dec_and_test(&mm->mm_count))) {
+-		INIT_WORK(&mm->async_put_work, mmdrop_async_fn);
+-		schedule_work(&mm->async_put_work);
+-	}
+-}
+-
+ #ifdef CONFIG_LOCK_MM_AND_FIND_VMA
+ #include <linux/extable.h>
+ 
+@@ -677,3 +661,20 @@
+ }
+ 
+ #endif /* CONFIG_MMU */
++
++/* Used by kernel/fork.c on all configs, including !CONFIG_MMU. */
++static void mmdrop_async_fn(struct work_struct *work)
++{
++	struct mm_struct *mm;
++
++	mm = container_of(work, struct mm_struct, async_put_work);
++	__mmdrop(mm);
++}
++
++void mmdrop_async(struct mm_struct *mm)
++{
++	if (unlikely(atomic_dec_and_test(&mm->mm_count))) {
++		INIT_WORK(&mm->async_put_work, mmdrop_async_fn);
++		schedule_work(&mm->async_put_work);
++	}
++}

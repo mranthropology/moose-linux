@@ -1,0 +1,46 @@
+ARM: arm946: fix the D-cache clean/invalidate-all index loop
+
+arm946_flush_kern_cache_all() builds "clean and invalidate D-cache line
+by index" (c7, c14, 2) values with the segment at bit 29 and the line
+index at bit 4. The ARM946E-S takes the segment in bits [31:30] and the
+line index from bit 5 (32-byte lines). The inner loop also stops only
+when the whole register borrows, so for segments 1-3 it keeps counting
+down through every lower value: about 10^8 iterations, and segments 2
+and 3 (bit 31) are never visited, so their dirty lines are not written
+back.
+
+Walk 4 segments x CACHE_DENTRIES lines with the correct bit positions,
+as libnds DC_FlushAll does on the Nintendo DS.
+
+Found while bringing up the Nintendo DS (4 KB D-cache) on 7.3.9.
+Not yet tested on hardware: emulators do not model the cache.
+
+--- a/arch/arm/mm/proc-arm946.S	2026-12-15 17:37:23.841538028 +0000
++++ b/arch/arm/mm/proc-arm946.S	2026-12-15 17:37:23.856538569 +0000
+@@ -108,13 +108,19 @@
+ #ifdef CONFIG_CPU_DCACHE_WRITETHROUGH
+ 	mcr	p15, 0, ip, c7, c6, 0		@ flush D cache
+ #else
+-	mov	r1, #(CACHE_DSEGMENTS - 1) << 29 @ 4 segments
+-1:	orr	r3, r1, #(CACHE_DENTRIES - 1) << 4 @ n entries
+-2:	mcr	p15, 0, r3, c7, c14, 2		@ clean/flush D index
+-	subs	r3, r3, #1 << 4
+-	bcs	2b				@ entries n to 0
+-	subs	r1, r1, #1 << 29
+-	bcs	1b				@ segments 3 to 0
++	/*
++	 * Index format (ARM946E-S TRM): segment in [31:30], line index
++	 * from bit 5. Walk each segment's CACHE_DENTRIES lines.
++	 */
++	mov	r1, #0				@ segment 0..3 in [31:30]
++1:	mov	r3, #0				@ byte offset of the line
++2:	orr	r0, r1, r3
++	mcr	p15, 0, r0, c7, c14, 2		@ clean/flush D index
++	add	r3, r3, #CACHE_DLINESIZE
++	cmp	r3, #CACHE_DENTRIES * CACHE_DLINESIZE
++	bne	2b
++	adds	r1, r1, #1 << 30
++	bne	1b				@ wraps to 0 after segment 3
+ #endif
+ 	tst	r2, #VM_EXEC
+ 	mcrne	p15, 0, ip, c7, c5, 0		@ flush I cache

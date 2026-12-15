@@ -1,0 +1,6 @@
+# Build output and emulator runs (screenshots referenced by the logs are kept)
+out/*
+!out/*.png
+# CI work tree (WORKVOL=$PWD/work)
+work/
+.DS_Store

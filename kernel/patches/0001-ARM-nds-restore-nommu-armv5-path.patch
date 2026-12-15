@@ -1,0 +1,85 @@
+From: DSLinux modernization (Phase 0)
+Subject: [PATCH] ARM: nds: restore a no-MMU ARMv5 path and add a stub ARCH_NDS
+
+Since 2f618d5ef5dd ("ARM: remove support for NOMMU ARMv4/v5", v5.18),
+CONFIG_MMU=n always selects ARM_SINGLE_ARMV7M. Make that conditional
+on !ARCH_NDS and add a Nintendo DS/DSi machine that selects
+CPU_ARM946E, so a no-MMU ARMv5 kernel can be configured again.
+Build-only stub: no IRQ, timer or console support yet.
+---
+diff --git a/arch/arm/Kconfig b/arch/arm/Kconfig
+--- a/arch/arm/Kconfig	2026-12-15 09:55:17
++++ b/arch/arm/Kconfig	2026-12-15 09:55:18
+@@ -326,7 +326,7 @@
+ 	  support by paged memory management. If unsure, say 'Y'.
+ 
+ config ARM_SINGLE_ARMV7M
+-	def_bool !MMU
++	def_bool !MMU && !ARCH_NDS
+ 	select ARM_NVIC
+ 	select CPU_V7M
+ 	select NO_IOPORT_MAP
+@@ -420,6 +420,8 @@
+ source "arch/arm/mach-mvebu/Kconfig"
+ 
+ source "arch/arm/mach-mxs/Kconfig"
++
++source "arch/arm/mach-nds/Kconfig"
+ 
+ source "arch/arm/mach-nomadik/Kconfig"
+ 
+diff --git a/arch/arm/Makefile b/arch/arm/Makefile
+--- a/arch/arm/Makefile	2026-12-15 09:55:18
++++ b/arch/arm/Makefile	2026-12-15 09:55:18
+@@ -202,6 +202,7 @@
+ machine-$(CONFIG_ARCH_MILBEAUT)		+= milbeaut
+ machine-$(CONFIG_ARCH_MXS)		+= mxs
+ machine-$(CONFIG_ARCH_MSTARV7)		+= mstar
++machine-$(CONFIG_ARCH_NDS)		+= nds
+ machine-$(CONFIG_ARCH_NOMADIK)		+= nomadik
+ machine-$(CONFIG_ARCH_NPCM)		+= npcm
+ machine-$(CONFIG_ARCH_OMAP1)		+= omap1
+diff --git a/arch/arm/mach-nds/Kconfig b/arch/arm/mach-nds/Kconfig
+--- a/arch/arm/mach-nds/Kconfig	1969-12-31 19:00:00
++++ b/arch/arm/mach-nds/Kconfig	2026-12-15 09:55:18
+@@ -0,0 +1,12 @@
++# SPDX-License-Identifier: GPL-2.0-only
++config ARCH_NDS
++	bool "Nintendo DS / DSi (ARM946E-S, no MMU)"
++	depends on !MMU
++	select CPU_ARM946E
++	select USE_OF
++	select NO_IOPORT_MAP
++	select SPARSE_IRQ
++	help
++	  Support for the ARM9 side of the Nintendo DS, DS Lite and DSi.
++	  The ARM946E-S has an MPU but no MMU, so this is a no-MMU kernel.
++	  Peripherals behind the ARM7 are reached through the IPC FIFO.
+diff --git a/arch/arm/mach-nds/Makefile b/arch/arm/mach-nds/Makefile
+--- a/arch/arm/mach-nds/Makefile	1969-12-31 19:00:00
++++ b/arch/arm/mach-nds/Makefile	2026-12-15 09:55:18
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: GPL-2.0-only
++obj-y := nds.o
+diff --git a/arch/arm/mach-nds/nds.c b/arch/arm/mach-nds/nds.c
+--- a/arch/arm/mach-nds/nds.c	1969-12-31 19:00:00
++++ b/arch/arm/mach-nds/nds.c	2026-12-15 09:55:18
+@@ -0,0 +1,18 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Nintendo DS / DSi (ARM9 side) machine stub.
++ *
++ * Phase 0: enough for the kernel to build. Interrupts, timers and the
++ * IPC FIFO come in Phase 1.
++ */
++#include <asm/mach/arch.h>
++
++static const char *const nds_dt_compat[] __initconst = {
++	"nintendo,nds",
++	"nintendo,dsi",
++	NULL,
++};
++
++DT_MACHINE_START(NDS_DT, "Nintendo DS/DSi")
++	.dt_compat	= nds_dt_compat,
++MACHINE_END

@@ -1,0 +1,70 @@
+name: build and boot test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-boot-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      # Host directory in place of the dsl-work Docker volume, so it can be cached
+      WORKVOL: ${{ github.workspace }}/work
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare work directories
+        # The containers run as user "build", not the runner's user
+        run: mkdir -p work out && chmod 777 work out
+
+      - name: Restore toolchain
+        id: toolchain
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            work/x-tools
+            work/src
+          key: toolchain-${{ runner.arch }}-${{ hashFiles('docker/build-toolchain.sh', 'docker/Dockerfile') }}
+
+      - name: Build toolchain (crosstool-ng, about 30 min)
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: ./toolchain.sh 2>&1 | tail -40
+
+      - name: Save toolchain
+        # Saved right away so a later failing step doesn't throw it away
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            work/x-tools
+            work/src
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
+
+      - name: Fix work tree permissions
+        run: sudo chmod -R a+rwX work
+
+      - name: Fetch and patch Linux
+        run: PREPARE_ONLY=1 ./build.sh
+
+      - name: Build uClibc (XIP), BusyBox and ROMfs
+        run: ./userland.sh
+
+      - name: Build kernel, DTB, stubs and .nds
+        run: ./boot.sh
+
+      - name: Boot test (DeSmuME)
+        run: BOOT_TIMEOUT=120 ./test-boot.sh
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-test
+          path: |
+            out/test/
+            out/dslinux-ds.nds
+            out/config-boot
+          if-no-files-found: ignore

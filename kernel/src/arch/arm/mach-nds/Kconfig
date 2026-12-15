@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config ARCH_NDS
+	bool "Nintendo DS / DSi (ARM946E-S, no MMU)"
+	depends on !MMU
+	select CPU_ARM946E
+	select USE_OF
+	select NO_IOPORT_MAP
+	select SPARSE_IRQ
+	select IRQ_DOMAIN
+	select IRQCHIP
+	select TIMER_OF
+	select GENERIC_SCHED_CLOCK
+	help
+	  Support for the ARM9 side of the Nintendo DS, DS Lite and DSi.
+	  The ARM946E-S has an MPU but no MMU, so this is a no-MMU kernel.
+	  Peripherals behind the ARM7 are reached through the IPC FIFO.
+
+# The DS/DSi ARM946E-S has a 4 KB D-cache (and 8 KB I-cache). The symbol has
+# no prompt; this default is read before arch/arm/mm/Kconfig's, so it wins.
+config CPU_DCACHE_SIZE
+	hex
+	default 0x00001000 if ARCH_NDS

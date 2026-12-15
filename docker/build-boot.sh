@@ -1,0 +1,33 @@
+#!/bin/bash
+# Runs in the dsl-build container. Builds the first-boot kernel (DS, 4 MB,
+# framebuffer console, ROMfs root on mtd0), the DTB, the stubs, and packs
+# /out/dslinux-ds.nds. Needs ./build.sh (source) and ./userland.sh (ROMfs) first.
+set -e
+KVER=${KVER:-7.3.9}
+SRC=/home/build/work/linux-$KVER
+O=/home/build/work/kbuild-boot
+CROSS=arm-linux-gnueabi-
+mkdir -p $O
+# Phase 1 machine code: kernel/src is the source of truth (patch 0003 via mkpatch.sh)
+cp -r /kernel/src/. $SRC/
+make -C $SRC O=$O ARCH=arm CROSS_COMPILE=$CROSS tinyconfig >/dev/null
+$SRC/scripts/kconfig/merge_config.sh -m -O $O $O/.config /kernel/configs/nds-phase0.config /kernel/configs/nds-boot.config >/dev/null
+make -C $SRC O=$O ARCH=arm CROSS_COMPILE=$CROSS olddefconfig >/dev/null
+echo "--- requested options that did not stick:"
+for f in /kernel/configs/nds-boot.config; do
+  grep -E '^CONFIG_' $f | while read -r l; do grep -qx "$l" $O/.config || echo "  $l"; done
+done
+cp $O/.config /out/config-boot
+make -C $SRC O=$O ARCH=arm CROSS_COMPILE=$CROSS -j$(nproc) Image 2>&1 | grep -E 'error|warning|Error' || true
+test -f $O/arch/arm/boot/Image
+grep -E ' (_text|_end)$' $O/System.map
+END=$(awk '$3=="_end"{print $1}' $O/System.map)
+[ $((16#$END)) -lt $((0x02240000)) ] || { echo "FAIL: kernel _end 0x$END runs into the DTB at 0x02240000"; exit 1; }
+cp $O/arch/arm/boot/Image /out/Image-boot; cp $O/System.map /out/System.map-boot
+$O/scripts/dtc/dtc -q -I dts -O dtb -o /out/nds-ds.dtb /kernel/dts/nds-ds.dts
+B=/tmp/boot; mkdir -p $B
+${CROSS}gcc -mcpu=arm946e-s -nostdlib -Wl,-Ttext=0x02000000 -DDTB_ADDR=0x02240000 -DKERNEL_ADDR=0x02008000 -DROMFS_ADDR=0x02280000 -o $B/stub9.elf /boot/stub9.S
+${CROSS}gcc -mcpu=arm7tdmi -nostdlib -Wl,-Ttext=0x037F8000 -o $B/stub7.elf /boot/stub7.S
+${CROSS}objcopy -O binary -j .text $B/stub9.elf $B/stub9.bin
+${CROSS}objcopy -O binary -j .text $B/stub7.elf $B/stub7.bin
+python3 -I /boot/mknds.py $B/stub9.bin $B/stub7.bin $O/arch/arm/boot/Image /out/nds-ds.dtb /out/rootfs.romfs /out/dslinux-ds.nds

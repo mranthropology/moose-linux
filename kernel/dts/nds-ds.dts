@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Nintendo DS / DS Lite, ARM9 side, 4 MB main RAM.
+ *
+ * Memory map used by boot/mknds.py (keep in step with it):
+ *   0x02000000  ARM9 boot stub
+ *   0x02008000  kernel Image (_text)
+ *   0x02240000  this DTB
+ *   0x02280000  ROMfs root (mtd0), 512 KB window: MTD rounds a map down to a power of two
+ *   0x023F0000  top 64 KB left alone (BIOS/firmware use the end of main RAM)
+ */
+/dts-v1/;
+
+/ {
+	model = "Nintendo DS";
+	compatible = "nintendo,nds";
+	interrupt-parent = <&intc>;
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	chosen {
+		bootargs = "console=tty0 root=mtd0 rootfstype=romfs ro lpj=33000 loglevel=5 user_debug=31";
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,arm946e-s";
+			reg = <0>;
+		};
+	};
+
+	memory@2000000 {
+		device_type = "memory";
+		/* Two banks: the ROMfs (0x02280000-0x022fffff) is left out so the
+		 * MTD driver can claim it; /memreserve/ alone gives -EBUSY. */
+		reg = <0x02000000 0x00280000>, <0x02300000 0x000f0000>;
+	};
+
+	/* Engine A in LCDC "VRAM display" mode from bank A (set up by the stub).
+	 * The DS stores BGR555; x1r5g5b5 swaps red and blue, harmless for text. */
+	framebuffer@6800000 {
+		compatible = "simple-framebuffer";
+		reg = <0x06800000 0x18000>;
+		width = <256>;
+		height = <192>;
+		stride = <512>;
+		format = "x1r5g5b5";
+	};
+
+	/* IME/IE/IF. Sources: 0 VBlank, 3-6 timers 0-3, 12 keypad, 18 IPC FIFO */
+	intc: interrupt-controller@4000208 {
+		compatible = "nintendo,nds-irq";
+		reg = <0x04000208 0x10>;
+		interrupt-controller;
+		#interrupt-cells = <1>;
+	};
+
+	/* Timers 0+1: 32-bit clocksource; timer 2 (IRQ 5): clockevent */
+	timer@4000100 {
+		compatible = "nintendo,nds-timer";
+		reg = <0x04000100 0x10>;
+		interrupts = <5>;
+		clock-frequency = <33513982>;
+	};
+
+	/* KEYINPUT: A B Select Start Right Left Up Down R L (polled) */
+	keypad@4000130 {
+		compatible = "nintendo,nds-keypad";
+		reg = <0x04000130 0x2>;
+	};
+
+	flash@2280000 {
+		compatible = "mtd-ram";
+		reg = <0x02280000 0x00080000>;
+		bank-width = <4>;
+		label = "root";
+	};
+};

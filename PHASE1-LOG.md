@@ -1,0 +1,123 @@
+# Phase 1 log
+
+## 2026-12-15: Interrupts, timer, keypad
+
+On DeSmuME, DS mode (`out/phase1-timer-keypad.png`):
+- the kernel takes timer interrupts at 100 Hz;
+- `sleep` works;
+- `/proc/uptime` advances;
+- the shell reacts to the A button.
+
+At boot, init prints:
+```
+uptime: 4.26 1.03
+  16:        430  NDS   5 Edge   nds-timer2
+/ #
+/ #          <- A pressed twice by the harness (KEYS="6:x 7:x")
+```
+
+### Where the code lives
+- `kernel/src/arch/arm/mach-nds/` is the source of truth for machine code from Phase 1 on:
+  - `docker/build-boot.sh` copies it into the work tree before each build;
+  - `docker/mkpatch.sh` regenerates `kernel/patches/0003-ARM-nds-irq-timer-drivers.patch` from it, relative to the tree after patch 0001, so a fresh `./build.sh` gets it too. Run it after editing:
+    `docker run --rm -v dsl-work:/home/build/work -v "$PWD/kernel:/kernel" -v "$PWD/docker:/scripts:ro" dsl-build /scripts/mkpatch.sh`
+- The drivers sit in `mach-nds/` for now. For upstreaming they'd move to `drivers/irqchip/`, `drivers/clocksource/` and `drivers/input/keyboard/` with DT bindings.
+
+### Drivers (all probed from the device tree, `kernel/dts/nds-ds.dts`)
+- **`irq.c`: interrupt controller** (`nintendo,nds-irq`, IME/IE/IF at `0x04000208`):
+  - one-cell interrupt specifiers;
+  - `handle_level_irq`, with ack done by writing 1 to IF;
+  - registered with `set_handle_irq`.
+  - The IRQ exception uses the kernel's own vectors at 0 (ITCM), not the BIOS handler.
+- **`timer.c`: timers** (`nintendo,nds-timer` at `0x04000100`):
+  - **Clocksource and `sched_clock`:** timers 0+1 cascaded into a 32-bit counter at the 33.513982 MHz bus clock. It wraps every 128 s. Reads go high, low, high, so a carry between the two halves can't give a torn value.
+  - **Clockevent:** timer 2 at F/64 (523,656 Hz, about 2 µs resolution, 125 ms maximum), periodic and oneshot. The hardware always reloads, so the IRQ handler stops it in oneshot mode.
+  - Timer 3 is left free.
+- **`keypad.c`: buttons** (`nintendo,nds-keypad`, KEYINPUT at `0x04000130`):
+  - polled every 20 ms with the input core's poller. The keypad IRQ fires only on press, so it can't report releases.
+  - Placeholder keymap until there's an on-screen keyboard: A=Enter, B=Backspace, Select=Tab, Start=Esc, D-pad=arrows, R=Ctrl, L=Shift. It can be changed at run time with `EVIOCSKEYCODE`.
+  - X/Y, touch and the lid are on the ARM7 (Phase 2, IPC FIFO).
+
+### Harness
+- `KEYS="t:key ..." ./emu.sh` taps keys into the DeSmuME window with xdotool at the given second. DeSmuME's default bindings: A=`x`, B=`z`, Select=`Shift_R`, Start=`Return`, D-pad=arrow keys, R=`w`, L=`q`. Confirmed for A; the rest come from DeSmuME's defaults and haven't been tested.
+- Init now runs `free -k`, then `sleep 1`, and prints uptime and timer interrupts on every boot. A boot that hangs on `sleep` means the timer is broken.
+
+### Size
+Kernel `_end` went from `0x02157abc` to `0x02159adc`: 8 KB for all three drivers. 1,596 KB free at the prompt.
+
+### Not done / next
+- `lpj=33000` is still in the bootargs. Calibration would work now, but skipping it saves boot time.
+- ~~Caches and the MPU are off~~: wrong, see the next entry. They were already on.
+- Plan items left in Phase 1:
+  - a BlocksDS loader (`boot.nds`), instead of the direct-boot stub;
+  - a CI-style boot test that checks for the prompt (the harness pieces exist);
+  - the profiler.
+
+## 2026-12-15: Caches and MPU
+
+### They were already on
+- The stub turns caches and the MPU off, but the kernel's own `__arm946_setup` (`proc-arm946.S`) turns them back on. The boot log shows `cr=0001107d`: I-cache, D-cache and MPU enabled (`out/phase1-caches-mpu.png`; init now prints the `CPU:` lines from `dmesg`).
+- The regions it sets up suit the DS as they are:
+
+| Region | Range | Cached | Kernel | User |
+|---|---|---|---|---|
+| 0 (background) | all 4 GB: I/O, VRAM, BIOS, mirrors | no | rw | none |
+| 1 | `CONFIG_DRAM_BASE`/`SIZE`: main RAM incl. the ROMfs | I+D, write-buffered | rw | rw (and execute) |
+| 2 | `CONFIG_FLASH_MEM_BASE`/`SIZE`: GBA slot, 32 MB | I+D | rw | read-only |
+
+- Consequences for later phases:
+  - The ARM7 shared area at `0x027FF000` is a main-RAM mirror outside region 1. It's uncached and kernel-only, which is what IPC wants.
+  - User code can't touch VRAM. On real hardware, a program that mmaps `/dev/fb0` and writes to it directly will fault. The console isn't affected.
+
+### Fixed
+1. **Mainline bug in `arm946_flush_kern_cache_all`**: patch `0004-ARM-arm946-fix-D-cache-index-loop.patch`, written as an upstream-style commit.
+   - The clean+invalidate-by-index loop puts the segment at bit 29 and the line index at bit 4. The ARM946E-S wants segment [31:30] and index from bit 5, which is what libnds `DC_FlushAll` uses on the DS.
+   - The inner loop also only ends on a borrow from the whole register. For segments 1–3 it runs on through every lower value: about 10⁸ iterations per full flush, and segments 2–3 are never cleaned.
+   - The fix walks 4 segments × `CACHE_DENTRIES` lines.
+   - Worth sending upstream once it's tested on hardware. It's moot if ARM946 support is removed in 7.5.
+2. **D-cache size.** The DS/DSi ARM946E-S has a 4 KB D-cache (8 KB I-cache); the kernel assumed 8 KB. `CPU_DCACHE_SIZE` has no prompt, so `mach-nds/Kconfig` re-declares it with `default 0x00001000 if ARCH_NDS`. It's read before `mm/Kconfig`, so that default wins.
+3. **Stub D-cache clean.** Before turning caches off, the stub now cleans and invalidates the whole D-cache by index, then drains the write buffer. On hardware, the loader's last writes of the kernel, DTB and ROMfs may still be in dirty lines.
+4. **Stub clears the V bit.** Firmware leaves high vectors on (`0xFFFF0000` = BIOS). The kernel clears V in `paging_init()`, but any exception before that went to the BIOS. The kernel's earlier `cr=0001307d` print showed V still set at `setup_processor()`.
+
+### What the emulator can't tell us
+- **MPU permissions:** `/bin/mputest` reads KEYINPUT from user mode. DeSmuME doesn't enforce MPU permissions, so it reads `0x03ff` with no fault. On hardware this should be SIGSEGV/SIGBUS. The message says so.
+- **Cache behaviour and speed:** DeSmuME doesn't model the cache (no incoherency, no timing difference), so there's no speedup to measure and cache maintenance bugs won't show. Both need real hardware (Phase 2).
+
+### Watch
+- The ROMfs is 501 KB of its 512 KB window (`mputest`, `hello0` and `hello1` included). The next userland addition needs a bigger window (1 MB, moved to an aligned address) or the test programs dropped. `mknds.py` fails the build if it overflows.
+
+## 2026-12-15: Automated boot test
+
+`./test-boot.sh` (or `./test-boot.sh --build` to rebuild userland, kernel and `.nds` first) boots the image in headless DeSmuME and exits 0 on pass, 1 on fail. Results go to `out/test/`: `result.txt`, plus `boot` and `keys` screens as `.png` and `.txt`.
+
+### How it reads the screen
+fbcon draws the 4×6 font on a fixed 64×32 grid, so `emu/screen2text.py` matches each cell of the screenshot against the font's glyphs and gets the exact text:
+- the glyph table `emu/font4x6.txt` is extracted from the kernel's `lib/fonts/font_mini_4x6.c` (public domain);
+- no OCR is involved;
+- `0` and `O` share a glyph and both read as `0`;
+- unknown cells, such as the cursor, read as `?`.
+
+It also works as a general "what's on the screen" tool for the harness.
+
+### Checks (`emu/boottest.sh`)
+| Check | Passes when |
+|---|---|
+| prompt | init's last line (`mputest exit`) is followed by `/ #` within `BOOT_TIMEOUT` (40 s; it takes about 5 s) |
+| no-panic | no `Kernel panic`, `Oops`, `Unable to handle`, `BUG:` |
+| banner | `DSLinux (mainline` shown |
+| timer-sleep | `uptime` ≥ 1.0 s after init's `sleep 1` (a broken timer hangs here, then the prompt check fails) |
+| timer-irq | `nds-timer2` count > 0 in `/proc/interrupts` |
+| caches-mpu | `cr=` has I-cache, D-cache and MPU bits (`0x1005`) |
+| low-vectors | `cr=` V bit (`0x2000`) clear |
+| free-memory | `free` ≥ `MIN_FREE_KB` (1200) |
+| keypad | pressing A (Enter) adds a prompt line |
+
+### Verified
+- The current image passes all 9 checks; exit 0.
+- An image with the ROMfs magic overwritten fails 8 checks. The screen shows "Unable to mount root fs" and the test stops after 1 s; exit 1.
+- `MIN_FREE_KB=4000` fails only free-memory; exit 1.
+
+### Limits
+- DeSmuME only (DS mode). It can't check MPU enforcement or caches; see the previous entry.
+- Not wired into a CI service; the project has no remote repo yet. It runs anywhere with Docker.
+- The checks depend on the inittab's boot-time lines (`free`, `uptime`, `dmesg`, `mputest`). Change them together.

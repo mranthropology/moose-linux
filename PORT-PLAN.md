@@ -1,0 +1,186 @@
+# DSLinux modernization: port plan
+
+Drafted 2026-12-10, revised the same day with lessons from Nugget Linux. Status: research only, nothing built or tested.
+
+## Goal
+
+Run a current-generation mainline Linux kernel and a modern userland on the Nintendo DSi first, then on the DS/DS Lite, replacing DSLinux's uClinux 2.6.14 tree and its 2006-era toolchain. Build variants:
+
+| Variant | Hardware | Contents |
+|---|---|---|
+| **dsi-full** | DSi, 16 MB | Shell, storage, sound, Wi-Fi, optional desktop |
+| **ds-shell** | DS/DS Lite, stock 4 MB | BusyBox shell only (Nugget-style budget) |
+| **ds-plus** | DS/DS Lite + slot-2 RAM cart | Close to dsi-full |
+
+## Proof point: Nugget Linux
+
+[Nugget Linux](https://github.com/ActionRetro/nugget-linux) runs mainline **Linux 7.3.5** on a stock 4 MB Mac Plus (68000, no MMU), booting from floppies into a shell, with networking and a Nano-X desktop. About 410 KB is still free with the desktop running. It's the closest working model for this project. Its structure and techniques are adopted throughout this plan and marked **[Nugget]**.
+
+It, in turn, started from Colin Maykish's [Mackerel-08](https://github.com/crmaykish/mackerel-linux) 68000 port, whose board support is about 400 lines plus a serial driver. Starting from a working minimal port, not from scratch, is the pattern to copy.
+
+## Constraints that shape everything
+
+- **CPU support is leaving mainline, and has been unbuildable for years** (verified 2026-12-10; see `PHASE0-LOG.md`).
+  - The ARM946 CPU code (`CPU_ARM946E`, `proc-arm946.S`) is still in v7.3 and 7.4-rc6. Deletion is now likely in 7.5.
+  - Since **5.18** (commit `2f618d5ef5dd`), no-MMU ARM is forced to Cortex-M (`ARM_SINGLE_ARMV7M def_bool !MMU`). No platform can select ARM946, and in practice none could for some time before that.
+  - So no kernel is a "last good" one. Every kernel needs a Kconfig patch restoring a no-MMU ARMv5 path, plus an `ARCH_NDS` that selects `CPU_ARM946E`, plus bit-rot fixes.
+  - **Kernel pin: 7.3.x.** It's the newest release that still carries the ARM946 code. It's also the same base Nugget proves on no-MMU.
+  - **[Nugget]** Keep all kernel changes as one patch (or a patch series) against a pinned commit, not a long-lived fork.
+- **Expect bit-rot.** The shared no-MMU ARMv4/v5 code paths haven't been built in mainline since at least 2022. The first build's error list is the inventory of work.
+- **Memory.**
+  - DS: 4 MB main RAM. Nugget shows a mainline shell fits in 4 MB with careful work, so **ds-shell** is a real target, not a write-off.
+  - DSi: 16 MB, four times the Mac Plus.
+  - Slot-2 RAM carts: up to 32 MB on the slower 16-bit GBA bus.
+  - The DSi stays the first target because it's the easiest, not because the DS can't work.
+- **Two CPUs.** The ARM9 runs Linux. The ARM7 owns touch, sound, RTC, power, firmware flash and Wi-Fi, reachable only through the IPC FIFO. A companion ARM7 program is part of the port. Nugget has no equivalent, so this is new work with no template.
+- **No fork().** Userland must be no-MMU friendly: vfork only, FLAT binaries.
+
+## Architecture
+
+```
+SD card / flashcart
+ └─ boot.nds  (BlocksDS loader: ARM9 stage + ARM7 companion firmware)
+     ├─ reads image with libnds file I/O, progress bar on screen   [Nugget]
+     ├─ takes over the machine; decompresses kernel + ROMfs
+     │   using the kernel's own zlib                                [Nugget]
+     ├─ DS only: unlocks slot-2 RAM, reports size in DTB
+     ├─ starts ARM7 companion (stays resident)
+     └─ jumps to kernel (r2 = DTB)
+
+Linux 7.3.x (ARM9, no-MMU, MPU-based)
+ ├─ mach-nds: irqchip, timers, MPU/cache/TCM setup
+ ├─ mailbox driver over IPC FIFO  ──►  ARM7 companion
+ │    ├─ input: touchscreen, X/Y, lid
+ │    ├─ ALSA sound
+ │    ├─ RTC, power/backlight
+ │    └─ Wi-Fi (later)
+ ├─ simple-framebuffer on VRAM (both screens) + fbcon
+ ├─ keypad (KEYINPUT, ARM9 readable)
+ ├─ root: ROMfs appended to the kernel, mounted in place via
+ │   MTD_UCLINUX, so programs run from it without copies           [Nugget]
+ │   (DS + slot-2 flashcart: ROMfs could sit in slot-2 space, XIP)
+ └─ storage: DSi SD (SDMMC) / DS DLDI shim for /home and packages
+
+Userland: thread-free uClibc-ng + BusyBox (FLAT via elf2flt)        [Nugget]
+```
+
+**Why ROMfs rather than initramfs [Nugget]:** an initramfs is unpacked into RAM, so its contents cost memory twice and every program's code is resident whether it runs or not. With ROMfs mounted in place, programs run where they sit. Code isn't copied per process, and a program costs nothing extra until it runs. On a DS/DS Lite with a slot-2 cart, putting the ROMfs in the cart's address space would take it out of main RAM entirely, as Mackerel-08 does from flash. That needs position-independent FLAT binaries on ARM. **Verified 2026-12-15:** BusyBox runs in place from the ROMfs, built as uClinux-ARM XIP PIC (GOT at `r10`, `-msingle-pic-base`); see `PHASE0-LOG.md`.
+
+## Tooling
+
+| Need | Choice | Notes |
+|---|---|---|
+| Build environment | **Docker** image (Debian), as Nugget | On macOS, the kernel tree needs a case-sensitive volume |
+| DS homebrew SDK (loader + ARM7 firmware) | **BlocksDS** | Maintained successor to the devkitARM/libnds stack |
+| Userland toolchain | **crosstool-ng** `arm-*-uclinux-uclibc(eabi)`: GCC (Nugget uses 16.2) + uClibc-ng + elf2flt, `CT_ARCH_USE_MMU` off, `CT_ARCH_BINFMT_FLAT=y`, soft float, `-mcpu=arm946e-s` | Nugget's `docker/build-toolchain.sh` is the template; it asserts the config so a wrong toolchain fails loudly |
+| Lean C library | Second uClibc-ng build (`docker/build-uclibc.sh`): **XIP PIC** (`-fpic -msingle-pic-base -mpic-register=r10 -mno-pic-data-is-text-relative`), 512-byte stdio buffers, no threads | **[Nugget]** structure. The XIP flags are DS-specific: crosstool-ng's stock PIC is text-relative and breaks when text runs in place |
+| Kernel cross compiler | Debian `arm-linux-gnueabi-` or the crosstool-ng toolchain | `-march=armv5te -mtune=arm946e-s` |
+| FDPIC | Not used | FLAT is proven on no-MMU (Nugget, Mackerel). Revisit only if shared libraries become worth the cost |
+| Emulators | **DeSmuME** headless in Docker (in use: `emu.sh`, Xvfb screenshots), **melonDS** (accurate, DSi mode), **BizHawk** (melonDS core + Lua), no$gba (debugger) | melonDS's Homebrew cask fails Gatekeeper and isn't bypassed; DeSmuME covers DS mode for now |
+| Reference code | Old DSLinux tree (SVN / ipwndev/DSLinux), Nugget Linux, Mackerel-08 | All GPL |
+
+## Phases
+
+### Phase 0: Feasibility spike (go/no-go)
+1. ~~Get a no-MMU ARM946 kernel to build on 7.3.x~~ **Done 2026-12-15:** 7.3.9 links with two small patches (Kconfig path + stub `ARCH_NDS`, and a 7.3.y `mmdrop_async` no-MMU fix). Tinyconfig image is 1.5 MB in RAM. See `PHASE0-LOG.md`.
+2. ~~Bring up the Docker build image and crosstool-ng toolchain; build a FLAT BusyBox.~~ **Done 2026-12-15** (colima, crosstool-ng 1.29.0, GCC 16.2, BusyBox 1.38.0).
+3. Write the **memory budget** up front, to verify after the first boot. **[Nugget]** method; for the DS:
+   4 MB − kernel (~0.8–1.2 MB) − ROMfs (~0.3–0.5 MB) − framebuffers (VRAM, not main RAM) = roughly 2.3–2.9 MB for page cache, kernel heap and programs.
+4. ~~Boot on melonDS with a hard-coded framebuffer console.~~ **Done 2026-12-15 on DeSmuME:** 7.3.9 reaches a BusyBox shell prompt from a ROMfs root on MTD, BusyBox running in place, 23 KB RAM per process. Kernel is 1.83 MB, the main memory problem. **Result: go.**
+- **Exit:** kernel prints and reaches a BusyBox shell from ROMfs. If no kernel can be made to build, stop or fall back to modernizing the 2.6.14 tree in place.
+
+### Phase 1: Minimal boot + test harness (emulator)
+1. `boot.nds` loader with BlocksDS: progress bar, take over, decompress with the kernel's zlib, jump. **[Nugget]** stage-2 design.
+2. ~~`arch/arm/mach-nds`: board file, IME/IE/IF interrupt controller, clocksource/clockevent on the hardware timers (cascade the 16-bit timers).~~ **Done 2026-12-15** (386 lines including the ARM9 keypad driver): sleep works, the timer runs at 100 Hz, and A/B/D-pad/L/R/Start/Select reach the shell. See `PHASE1-LOG.md`.
+3. Device tree: `nintendo-dsi.dts` + shared `nds.dtsi`, a `simple-framebuffer` node on VRAM.
+4. **Emulator test harness [Nugget `mame/`]:** scripted boot test, scripted key and touch input, screenshot capture and "screen stopped changing" detection, and a debug channel to the host (no$gba debug port or an emulator hook).
+   **Mostly done 2026-12-15:** `./test-boot.sh` (9 checks, exit status, screen read as exact text from the console font) and scripted button input. Still to do: touch input (needs the ARM7) and a host debug channel.
+5. **Kernel sampling profiler [Nugget `/proc/pcprof`]:** behind a config flag, for measuring only.
+- **Exit:** a CI-runnable script boots the image in an emulator and checks the shell prompt.
+
+### Phase 2: Real hardware + input
+1. Physical DSi via Unlaunch / TWiLight Menu++ in DSi mode (SCFG unlocked).
+2. ARM7 companion firmware v1: FIFO protocol, touchscreen (SPI TSC), X/Y buttons, lid switch, RTC.
+3. Linux mailbox driver for the IPC FIFO; input driver; RTC driver.
+4. On-screen keyboard on the bottom screen.
+- **Exit:** typing at a shell on real hardware.
+
+### Phase 3: Memory tuning (the ds-shell variant)
+Nugget's patch is about 6,400 added lines, and much of it is core kernel tuning rather than drivers. Budget for the same kind of work:
+1. Kernel: `SLUB_TINY`, `BASE_SMALL`, no SYSFS/SYSCTL in ds-shell; review Nugget's changes to `mm/page_alloc.c`, `mm/slub.c`, `mm/nommu.c`, `fs/pipe.c`, `fs/binfmt_flat.c`, `drivers/tty`, the scheduler and TCP metrics. Port the ones that help.
+2. Userland: set each binary's stack with `flthdr -s` so a process starts in at most **32 KB of contiguous memory**, since fragmentation is the real limit at 4 MB. Strip the BusyBox applet set. Write small tools in C, not shell.
+3. Measure free RAM at the shell in emulator and on hardware; record it in the plan.
+- **Exit:** ds-shell boots on a stock 4 MB DS Lite and runs BusyBox reliably.
+
+### Phase 4: Storage
+1. DSi: SD via the SDMMC controller. It's Toshiba TMIO-style; evaluate mainline `tmio_mmc`. Decide whether the ARM9 or the ARM7 drives it.
+2. DS: block driver calling the DLDI driver the loader leaves in memory, ported from DSLinux. Isolate it.
+3. The root stays ROMfs (read-only, run in place). The SD card mounts at `/home` and `/opt` for user data and packages.
+- **Exit:** persistent user data and add-on packages survive reboot.
+
+### Phase 5: DS + slot-2 (ds-plus variant)
+1. Loader: slot-2 RAM unlock sequences (SuperCard, M3, G6, EZ, Opera Expansion Pak); pass the region as a second memory bank in the DTB.
+2. Experiment: put the ROMfs in slot-2 space and run programs in place from there.
+3. `nintendo-ds.dts`, `nintendo-ds-lite.dts`.
+
+### Phase 6: Sound, power, polish
+1. ALSA driver backed by the ARM7 mixer.
+2. Backlight, power-off and sleep via the ARM7.
+3. Second-screen console or framebuffer.
+
+### Phase 7: Networking
+1. DS: Mitsumi Wi-Fi, WEP only, via the ARM7 plus a netdev shim (port from DSLinux).
+2. DSi (DSi mode): Atheros SDIO Wi-Fi. Check whether mainline `ath6kl` fits; if so, WPA2.
+3. Use config fragments so networking is a separate image variant. **[Nugget]** `macplus_net.config`.
+- **Exit:** `dropbear` reachable over Wi-Fi.
+
+### Phase 8 (optional): Desktop
+Nano-X (Microwindows), as DSLinux shipped, using Nugget's changes:
+- FIFOs instead of sockets between server and clients (about 20 ms against 44 ms per round trip in MAME), so it also works without networking
+- all apps in one multi-call binary, as BusyBox does (saved about 230 KB on the Plus)
+- no big static arrays in programs; allocate at start
+- the kernel draws the pointer, so it keeps moving while the server is busy
+
+Budget note: a DS screen is 256×192 at 16 bpp, 96 KB each, against 22 KB for the Plus's 1-bit screen. The framebuffers live in VRAM, but any back buffers cost main RAM.
+
+### Phase 9: Distribution
+1. One build script producing every variant from config fragments, in Docker. **[Nugget]** `make-floppy.sh plus [set]`.
+2. CI: build, then boot each image in the emulator harness from Phase 1.
+3. Docs: install for DSi (TWiLight/Unlaunch) and DS (flashcart, optional slot-2).
+
+## Long-term maintenance options (decide after Phase 2)
+
+- **A. Freeze on 7.3.x as a pinned patch.** The Nugget model. Simplest.
+- **B. Carry ARM946 support forward** in later kernels by reverting the removal. Cost grows over time.
+- **C. Upstream.** Unlikely to reverse a deliberate deprecation without a real user base and a maintainer.
+
+## Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Restored no-MMU ARMv5 path has too much bit-rot on 7.3.x | Blocks project | Phase 0 go/no-go; an older tree (5.15 LTS or 5.17) has less rot but needs the same Kconfig work |
+| 7.3.x isn't an LTS: no long-term stable fixes | Security and bug fixes stop | Acceptable for a hobby device; backport selectively |
+| 4 MB too tight even with tuning | ds-shell dropped | DSi and ds-plus still work; Nugget suggests it's achievable |
+| Position-independent FLAT for in-place execution on ARM is shaky | ROMfs costs more RAM | Run in place from main-RAM ROMfs first; slot-2 placement is optional |
+| DLDI shim fragile / third-party DLDI licensing | DS storage unreliable | Prioritize DSi SD |
+| Wi-Fi complexity | No networking | Defer; separate variant |
+| ARM7 companion is all new work | Schedule | Mine DSLinux's ARM7 code; keep the protocol small |
+
+## Open questions to answer first
+
+1. ~~Has the removal merged?~~ Answered 2026-12-10: the CPU code is still in 7.4-rc6; the Kconfig path has been gone since 5.18.
+2. ~~How much bit-rot?~~ Answered: one generic no-MMU link error, no ARM946-specific breakage at tinyconfig. More may appear as drivers and features are enabled.
+3. Does crosstool-ng's ARM uClinux target produce working FLAT binaries for ARMv5 with current GCC?
+4. Which emulator gives the best scripted-test hooks: DeSmuME Lua, BizHawk + melonDS, or melonDS directly?
+5. Can the DSi ARM9 own the SDMMC controller directly (SCFG), and does `tmio_mmc` fit?
+6. Does `ath6kl` support the DSi Wi-Fi chip revision?
+7. Which of Nugget's core-kernel memory changes are architecture-independent and portable as-is?
+
+## Sources
+
+- DSLinux: https://www.dslinux.org/ · https://www.dslinux.org/wiki/UsingDSLinux.html · https://www.dslinux.org/wiki/CompilingDSLinux.html
+- Mirrors/forks: https://github.com/ipwndev/DSLinux · https://github.com/huntsman33/dsix
+- Nugget Linux (Mac Plus, mainline 7.3.5, no MMU, 4 MB): https://github.com/ActionRetro/nugget-linux, especially `PLAN.md`, `docker/`, `userland/build-userland.sh`, `floppy/stage2.c`, `patches/linux-7.3.5-macplus.patch`, `desktop/README.md`
+- Mackerel-08 (the 68000 port Nugget started from): https://github.com/crmaykish/mackerel-linux · https://hackaday.io/project/183861-mackerel-68k-linux-sbcs
+- No-MMU ARMv4/v5 removal: https://lists.infradead.org/pipermail/linux-arm-kernel/2022-March/724350.html · https://lore.kernel.org/linux-arm-kernel/20220316211315.2819835-1-arnd@kernel.org/T/ · https://phoronix.com/news/Linux-Drop-Old-ARM-2027 · https://phoronix.com/news/Clearing-Old-ARM-Code-Challenge · https://lwn.net/Articles/1101211/
+- ARM FDPIC GCC series (not used, for reference): https://gcc.gnu.org/pipermail/gcc-patches/2019-August/528800.html

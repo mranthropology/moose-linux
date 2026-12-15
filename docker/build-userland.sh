@@ -1,0 +1,65 @@
+#!/bin/bash
+# Runs inside the dsl-build container after build-toolchain.sh. Builds a FLAT
+# BusyBox for the ARM946 and stages a ROMfs root in ~/work/rootfs.
+# Modeled on Nugget Linux's userland/build-userland.sh.
+set -e
+BB_VER=${BB_VER:-1.38.0}
+W=/home/build/work
+U=/userland
+GCC=$(ls $W/x-tools/*/bin/*-gcc | head -1)
+CROSS=${GCC%gcc}
+FLTHDR=$(ls $W/x-tools/*/bin/*flthdr | head -1)
+echo "toolchain: $CROSS"
+mkdir -p $W/src
+[ -f $W/src/busybox-$BB_VER.tar.bz2 ] || wget -q -O $W/src/busybox-$BB_VER.tar.bz2 https://busybox.net/downloads/busybox-$BB_VER.tar.bz2
+rm -rf $W/busybox && mkdir -p $W/busybox && cd $W/busybox
+tar xf $W/src/busybox-$BB_VER.tar.bz2 && cd busybox-$BB_VER
+SYSROOT=$W/sysroot-xip   # docker/build-uclibc.sh: uClibc for XIP (GOT at r10)
+XIPFLAGS="-fpic -msingle-pic-base -mpic-register=r10 -mno-pic-data-is-text-relative -specs=$SYSROOT/usr/lib/xip.specs"
+[ -d $SYSROOT ] || { echo "FAIL: run build-uclibc.sh first"; exit 1; }
+printf 'CONFIG_CROSS_COMPILER_PREFIX="%s"\nCONFIG_SYSROOT="%s"\n' "$CROSS" "$SYSROOT" > /tmp/cross.frag
+/home/build/work/linux-7.3.9/scripts/kconfig/merge_config.sh -m -Q -O . $U/busybox-nommu-base.config $U/nds.frag /tmp/cross.frag >/dev/null
+yes "" | make ARCH=arm oldconfig >/dev/null
+grep -E '^CONFIG_(CROSS_COMPILER_PREFIX|EXTRA_CFLAGS|EXTRA_LDFLAGS|STATIC|SH_IS_HUSH)=' .config
+make ARCH=arm -j$(nproc) busybox_unstripped busybox.links > /out/busybox-build.log 2>&1 || { tail -40 /out/busybox-build.log; exit 1; }
+file busybox_unstripped
+file busybox_unstripped | grep -q BFLT || { echo "FAIL: not bFLT"; exit 1; }
+# XIP: must be GOT-PIC, not RAM-loaded, and have no absolute relocations in text
+file busybox_unstripped | grep -q gotpic || { echo "FAIL: busybox is not GOT-PIC"; exit 1; }
+file busybox_unstripped | grep -q " ram" && { echo "FAIL: busybox would load to RAM"; exit 1; }
+N=$(${CROSS}readelf -rW busybox_unstripped.gdb | awk '/^Relocation section .\.rel\.text/{t=1;next} /^Relocation section/{t=0} t&&/R_ARM_ABS32/' | wc -l)
+[ "$N" = 0 ] || { echo "FAIL: $N absolute relocations in busybox text"; exit 1; }
+# One contiguous block per process for data+bss+stack: keep it under 32 KB (Nugget).
+$FLTHDR -s 10240 busybox_unstripped >/dev/null
+$FLTHDR busybox_unstripped | tee /out/busybox-flthdr.txt
+per=$($FLTHDR busybox_unstripped | awk '/Data Start/{ds=strtonum($3)} /BSS End/{be=strtonum($3)} /Stack Size/{st=strtonum($3)} END{print be-ds+st}')
+echo "busybox per-process RAM: $per bytes (data + bss + stack)"
+cp busybox_unstripped /out/busybox
+R=$W/rootfs
+rm -rf $R && mkdir -p $R/{bin,sbin,etc,proc,dev,root,tmp}
+cp busybox_unstripped $R/bin/busybox
+while read -r p; do
+  case "$p" in ""|/bin/busybox) continue;; esac
+  mkdir -p "$R${p%/*}"; ln -sf /bin/busybox "$R$p"
+done < busybox.links
+ln -sf /bin/busybox $R/sbin/init
+# Phase 0 boot tests (userland/tests): boot with init=/bin/hello0 or /bin/hello1
+${CROSS}gcc -mcpu=arm946e-s -Os -nostdlib -ffreestanding -Wl,-elf2flt -Wl,--build-id=none -o $R/bin/hello0 $U/tests/hello0.c
+${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/hello1 $U/tests/hello1.c
+rm -f $R/bin/*.gdb
+${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/mputest $U/tests/mputest.c
+rm -f $R/bin/*.gdb
+file $R/bin/hello0 $R/bin/hello1
+file $R/bin/hello1 | grep -q " ram" && { echo "FAIL: hello1 would load to RAM"; exit 1; }
+cat > $R/etc/inittab <<'TAB'
+::sysinit:/bin/mount -t proc proc /proc
+::sysinit:/bin/mount -t ramfs tmp /tmp
+::sysinit:/bin/echo 'DSLinux (mainline 7.3.9) on the Nintendo DS'
+::sysinit:/usr/bin/free -k
+::sysinit:/bin/sh -c 'sleep 1; echo uptime: $(cat /proc/uptime); grep -E "nds|NDS" /proc/interrupts'
+::sysinit:/bin/sh -c 'dmesg | grep -E "cr=|CPU:"; /bin/mputest; echo mputest exit $?'
+tty1::respawn:-/bin/sh
+TAB
+echo 'export PATH=/bin:/sbin; export PS1="nds:\w# "' > $R/etc/profile
+genromfs -f /out/rootfs.romfs -d $R -V nds-root
+echo "rootfs: $(du -sk $R | cut -f1) KB, $(wc -l < busybox.links) applets; romfs $(stat -c %s /out/rootfs.romfs) bytes"
