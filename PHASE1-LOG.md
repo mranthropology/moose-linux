@@ -156,3 +156,43 @@ It also works as a general "what's on the screen" tool for the harness.
 With the toolchain restored from cache, a run takes about **4 minutes**:
 - restore 7 s, then fetch and patch, userland, kernel and the boot test (9/9 PASS);
 - the disk cleanup (3 min) now runs only when the toolchain has to be built.
+
+## 2026-12-15: Kernel log to the host, and a ROMfs window that fits
+
+### Debug channel (`arch/arm/mach-nds/nocash.c`, `CONFIG_NDS_NOCASH_CONSOLE`)
+- **What DeSmuME supports (probed with a test ROM):** only the no$gba "message" sequence (`mov r12,r12; b 1f; .hword 0x6464,0; .asciz "text"`). The no$gba I/O ports (0x04FFFA10/18/1C) do nothing.
+  - The text is printed to stdout with no newline added.
+  - `%r0%`-style tokens are expanded; a lone `%` prints as is.
+  - 130+ characters per message work.
+  - It works with the default console type; `--console-type DEBUG` isn't needed.
+- **How the driver works:**
+  - The text has to sit inline after the instruction, so the stub lives in `.data`: each 120-byte chunk is copied in, then `flush_icache_range`, then the call.
+  - On hardware the sequence is a no-op plus a branch.
+- **Why it isn't a `struct console`:** consoles only get messages that pass the global console loglevel. With `loglevel=5`, a console saw just one warning line, and 7.3.9 has no per-console loglevel.
+  - So the driver reads the printk ring buffer directly with a `kmsg_dump_iter`.
+  - A deferrable timer drains new records every 50 ms.
+  - A kmsg dumper drains the rest on panic or oops. It uses a trylock there, since the code that died may hold the lock.
+  - The first drain, at `console_initcall`, replays the 4 KB buffer from "Linux version" on.
+  - The screen stays at loglevel 5.
+- **Harness:**
+  - `emu/run.sh` and `emu/boottest.sh` run DeSmuME under `stdbuf -oL`.
+  - The boot test writes `out/test/kernel.log` (stdout minus emulator noise) and adds two checks: `debug-log` (the "Linux version" line arrived) and `no-panic-log`. 11 checks now.
+- **Verified:**
+  - A normal boot gives 74 lines, from "Linux version" to "random: crng init done".
+  - An image patched to boot with `init=/nonexis` captures `Kernel panic - not syncing: Requested init /nonexis failed (error -2)`. `no-panic-log` fails and the test exits 1, as it should.
+  - The screen-only checks would have had nothing to go on there: they show a panic but not why.
+
+### ROMfs window (`0005-mtd-physmap-do-not-round-plain-windows.patch`)
+- **Cause of the old 512 KB limit:** `physmap-core.c` sizes every window `BIT(fls64(size) - 1)`, i.e. rounded down to a power of two.
+  - That rule is only needed for GPIO-extended windows. It arrived when gpio-addr-flash.c was merged into physmap-core.c (v5.1); before that, physmap used the resource size.
+  - The patch uses the exact resource size when there are no address GPIOs. It's upstreamable.
+- **The window is now sized to the image:**
+  - `build-boot.sh` rounds the ROMfs size up to 4 KiB and passes it to the DTS through `cpp` (`ROMFS_SIZE`).
+  - The DTS computes the second memory bank from it.
+  - `mknds.py` caps the ROMfs at 1 MiB, up from a fixed 512 KiB.
+  - RAM is given up only for what the ROMfs uses: today 504 KB (0x7e000), which gives 8 KB back.
+- **Verified:**
+  - The real image boots (11/11).
+  - A copy padded to 720 KB boots too (11/11): window 0xb4000, free memory 1380 KB, down exactly 224 KB.
+  - So the real limit on userland is now the free-memory floor in the boot test (1200 KB), not the window.
+- CI run 49636171436 passes 11/11, which confirms 0005 applies on a fresh tree.
