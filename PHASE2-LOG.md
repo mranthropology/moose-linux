@@ -70,4 +70,6 @@ What the top screen shows:
 
 **Found by this test: the kernel depends on the loader's ITCM.** Low vectors (V clear) put the exception vectors at 0x00000000, which on the DS is only backed by ITCM. Here the loader left ITCM enabled. A loader that doesn't would break every IRQ and exception. DeSmuME maps ITCM at 0 whatever the enable bit says, so the emulator can't show this. Fix: stub9 sets the TCM regions itself (ITCM on at 0, DTCM off), so boot doesn't depend on the loader.
 
-Not reported yet: typing on the keyboard, X/Y, touch accuracy.
+**Follow-up the same day:** touch accuracy is good, and Rich typed and ran `uname`, `ls`, `top` and others on the on-screen keyboard. **That meets the Phase 2 exit: typing at a shell on a DS Lite.**
+
+Still unconfirmed on hardware: X (space), Y (`/`) and the lid switch.

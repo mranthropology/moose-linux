@@ -104,8 +104,8 @@ Retargeted 2026-12-15 from the DSi to a DS Lite with a slot-1 flashcart.
 2. ~~**Linux side:** IPC FIFO driver (receive IRQ), input driver for touch, X/Y and the lid.~~ **Done** (`mach-nds/arm7.c`).
 3. ~~**Emulator test:** stylus taps in the harness, checks that touch and X/Y reach Linux.~~ **Done** for touch and the keyboard (14 checks). DeSmuME's CLI never sets the ARM7's X/Y/lid bits, so those wait for hardware.
 4. ~~**On-screen keyboard** on the bottom screen (sub-engine bitmap framebuffer).~~ **Done** (`mach-nds/osk.c`).
-5. **Real hardware (next, needs Rich):** `HARDWARE-TEST.md`. The direct-boot `.nds` from the flashcart. A `boot.nds` loader (BlocksDS, progress, decompression) only if the flashcart loader needs one.
-- **Exit:** typing at a shell on a DS Lite.
+5. ~~**Real hardware:**~~ **Done 2026-12-15:** boots to the prompt from a slot-1 flashcart (`HARDWARE-TEST.md`). The direct-boot `.nds` from the flashcart. A `boot.nds` loader (BlocksDS, progress, decompression) only if the flashcart loader needs one.
+- **Exit:** typing at a shell on a DS Lite. **Met 2026-12-15**: `uname`, `ls`, `top` typed on the on-screen keyboard on Rich's DS Lite. Open: stub9 must set the ITCM itself (the boot relied on the loader's), and X/Y/lid aren't confirmed yet.
 - Deferred: the DSi (`nintendo-dsi.dts`, SCFG, 16 MB) until there's hardware to test on.
 
 ### Phase 3: Memory tuning (the ds-shell variant)
