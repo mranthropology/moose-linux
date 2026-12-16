@@ -158,3 +158,7 @@ Milestone 1 is done. Next is milestone 2: the desktop core.
 - Reverse video and background colours.
 - `desk` from init at boot.
 - **Test flake, fixed:** one local run typed `drrrraw --s`. The kernel keyboard auto-repeats after 250 ms, and the test's 200 ms taps plus the firmware's two-frame release (~33 ms) landed right at that threshold. Taps in the test now last 100 ms, and 3/3 runs pass. On hardware, a slow tap on the console keyboard could repeat the same way; if that shows up, raise the OSK's `REP_DELAY`.
+
+## 2026-12-15: Milestone 2 confirmed on hardware
+
+Rich reports that `desk` works on the DS Lite (build 19:43). Milestone 2 is done. Next is milestone 3: the app protocol over pipes, an SDK without stdio, and apps.
