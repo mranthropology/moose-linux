@@ -46,3 +46,13 @@ config FB_NDS
 	  banks A and B, panned by the hardware, so the framebuffer console
 	  scrolls without redrawing the screen. Needs
 	  FRAMEBUFFER_CONSOLE_LEGACY_ACCELERATION for fbcon to pan.
+
+config NDS_DLDI
+	bool "Flashcart SD card through its DLDI driver"
+	depends on ARCH_NDS && BLOCK
+	default y
+	help
+	  /dev/dldi: the SD card of a flashcart (slot 1) or GBA-slot adapter,
+	  read and written by the DLDI driver the flashcart's loader patches
+	  into the kernel image when it starts it (a 16 KB stub in .data).
+	  Partitions show up as /dev/dldi1 and so on.

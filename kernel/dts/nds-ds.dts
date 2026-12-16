@@ -95,6 +95,13 @@
 		interrupts = <18>;
 	};
 
+	/* The flashcart's SD card through its DLDI driver (mach-nds/dldi.c).
+	 * reg: EXMEMCNT, to give the card's slot to the ARM9. */
+	dldi@4000204 {
+		compatible = "nintendo,nds-dldi";
+		reg = <0x04000204 0x2>;
+	};
+
 	flash@2280000 {
 		compatible = "mtd-ram";
 		reg = <0x02280000 ROMFS_SIZE>;

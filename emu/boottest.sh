@@ -4,10 +4,11 @@
 # Results: /out/test/{boot,keys,osk}.txt and .png, /out/test/result.txt,
 # /out/test/kernel.log (kernel messages from the nocash debug console).
 #   BOOT_TIMEOUT  seconds to wait for the shell prompt (default 40)
-#   MIN_FREE_KB   lowest acceptable "free" at boot (default 1200)
+#   MIN_FREE_KB   lowest acceptable "free" at boot (default 950: 1380 before the
+#                 block layer and FAT for the SD card, which cost ~370 KB)
 ROM=${ROM:-moose-linux-ds.nds}
 BOOT_TIMEOUT=${BOOT_TIMEOUT:-40}
-MIN_FREE_KB=${MIN_FREE_KB:-1200}
+MIN_FREE_KB=${MIN_FREE_KB:-950}
 T=/out/test
 mkdir -p $T && rm -f $T/*
 export DISPLAY=:99 SDL_AUDIODRIVER=dummy PATH=$PATH:/usr/games
@@ -15,7 +16,11 @@ export DISPLAY=:99 SDL_AUDIODRIVER=dummy PATH=$PATH:/usr/games
 Xvfb :99 -screen 0 800x600x24 >/dev/null 2>&1 &
 sleep 2
 # Line-buffered: the kernel's debug console (nocash) prints to stdout.
-stdbuf -oL desmume-cli --disable-sound /out/$ROM > $T/emu.log 2>&1 &
+# The card: a FAT16 image in the GBA slot's emulated CompactFlash, which the
+# test image's DLDI driver (boot/dldi-mpcf) reads and writes
+python3 -I /emu/fatimg.py make $T/card.img "hello.txt=hello from the card
+"
+stdbuf -oL desmume-cli --disable-sound --cflash-image $T/card.img /out/$ROM > $T/emu.log 2>&1 &
 EMU=$!
 
 # screen NAME: screenshot the top screen to $T/NAME.png and $T/NAME.txt
@@ -71,6 +76,7 @@ echo "boot screen after ${i}s:"; sed 's/^/  | /' $B; echo
 check prompt $booted "shell prompt after init (${i}s)"
 ! grep -qE 'Kernel panic|Oops|Unable to handle|BUG:' $B; check no-panic $? ""
 grep -q 'Moose Linux (mainline' $B; check banner $? ""
+grep -q 'sd card on /sd: [0-9]* KB free' $B; check sd-mount $? "$(grep -o 'sd card on.*' $B)"
 
 up=$(sed -n 's/^uptime: \([0-9.]*\).*/\1/p' $B)
 awk -v u="${up:-0}" 'BEGIN{exit !(u >= 1.0)}'; check timer-sleep $? "uptime ${up:-none} s after sleep 1"
@@ -154,6 +160,7 @@ if [ $booted = 0 ]; then
   waitlog 'desk: step setup' 15 && { screen setup; both setuppair; }
   waitlog 'desk: step setyear' && screen setyear
   waitlog 'desk: step date' && screen date
+  waitlog 'desk: step sd' && screen sd
   waitlog 'back to the keyboard' 10
   sleep 3; screen desk6
 fi
@@ -206,6 +213,14 @@ y1=$((${y0:-0} + 1))
 grep -q "UTC $y1\$" $T/date.txt 2>/dev/null && grep -q 'clock chip refused' $T/setyear.txt &&
   grep -q "clock didn't take the new time" $T/kernel.log && grep -q " $y0  0.000000 seconds" $T/date.txt
 check clock-set $? "system time to $y1; the emulator's clock chip kept $y0 and the driver said so"
+grep -q 'driver "Moose test: DeSmuME CompactFlash" (MPCF)' $T/kernel.log &&
+  grep -q 'dldi: 32768 sectors (16 MB)' $T/kernel.log && grep -q 'dldi: dldi1' $T/kernel.log
+check dldi $? "the patched DLDI driver, called by the kernel: $(grep -o 'dldi: [0-9]* sectors.*' $T/kernel.log)"
+grep -q '^hello from the card$' $T/sd.txt 2>/dev/null && grep -q '^written by moose$' $T/sd.txt
+check sd-rw $? "read a file from the card; wrote one, dropped the caches, read it back"
+img=$(python3 -I /emu/fatimg.py cat $T/card.img moose.txt 2>&1)
+[ "$img" = "written by moose" ]
+check sd-image $? "the card image, read on the host: moose.txt = '$img'; $(python3 -I /emu/fatimg.py ls $T/card.img | tr '\n' ' ')"
 [ "$(grep -c 'bottom screen back to the keyboard' $T/kernel.log)" -ge 4 ] && tail -1 $T/desk6.txt | grep -q '^/ #'
 check desk-script $? "desk -s: script ran to 'quit', console back"
 [ "$(grep -c 'bottom screen back to the keyboard' $T/kernel.log)" -ge 3 ] && tail -1 $T/desk5.txt | grep -q '^/ #'

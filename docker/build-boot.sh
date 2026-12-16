@@ -40,3 +40,13 @@ ${CROSS}objcopy -O binary -j .text $B/stub9.elf $B/stub9.bin
 ${CROSS}objcopy -O binary -j .text $B/stub7.elf $B/stub7.bin
 echo "ARM7 firmware: $(stat -c %s $B/stub7.bin) bytes"
 python3 -I /boot/mknds.py $B/stub9.bin $B/stub7.bin $O/arch/arm/boot/Image /out/nds-ds.dtb /out/rootfs.romfs /out/moose-linux-ds.nds
+# Test image only: the kernel's DLDI stub patched with our own driver for
+# DeSmuME's GBA-slot CompactFlash (boot/dldi-mpcf), so the boot test can use
+# storage. The image for hardware stays unpatched: the flashcart's loader
+# patches in its own driver.
+${CROSS}gcc -mcpu=arm946e-s -marm -Os -Wall -Werror -ffreestanding -fno-builtin -nostdlib -fno-pic \
+  -fno-asynchronous-unwind-tables -Wl,--no-warn-rwx-segments,--build-id=none -T /boot/dldi-mpcf/dldi.ld \
+  -o $B/mpcf.elf /boot/dldi-mpcf/header.S /boot/dldi-mpcf/mpcf.c
+${CROSS}objcopy -O binary $B/mpcf.elf /out/mpcf.dldi
+[ $(stat -c %s /out/mpcf.dldi) -le 1024 ] || { echo "FAIL: mpcf.dldi is over 1 KB (__size_log2)"; exit 1; }
+python3 -I /boot/dldipatch.py /out/mpcf.dldi /out/moose-linux-ds.nds /out/moose-linux-ds-mpcf.nds

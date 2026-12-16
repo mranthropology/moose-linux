@@ -53,6 +53,11 @@ Type `desk` and press `RET`.
    - D-pad left/right (or the keyboard's arrow keys) choose a field, up/down change it, A or RET sets it.
    - It should say "Clock set". If it says "the clock chip refused it", report that.
    - Then switch the DS off and on and run `date` again: the new time should have stuck. `hwclock` reads the clock chip directly.
+7. **The SD card (DSpico).** First, **back up the SD card** on a computer: the card driver is new, and a bug could damage the card's file system.
+   - At boot, one line before the prompt says either "sd card on /sd: N KB free" or "no sd card".
+   - Run `dmesg | grep dldi`. It should name the DSpico's driver and the card's size. If it says "no driver patched in", Pico Loader didn't patch it: report that and stop here.
+   - `ls /sd` should list the card's files. `cat` a small text file from it.
+   - Only after the backup: `echo hello > /sd/moose.txt`, then `sync`. Switch off, put the card in a computer, and check `moose.txt` is there and says hello.
 - Two apps can run at once (their pictures live in spare video memory); a third button press is ignored.
 - The buttons type into the front terminal: A Enter, B Backspace, Start Esc, Select Tab, the D-pad arrows, X space, Y `/`. L and R latch Shift and Ctrl.
 

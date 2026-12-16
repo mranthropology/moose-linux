@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+"""A small FAT16 card image for the storage boot test (no dosfstools here).
+
+  fatimg.py make IMG FILE=TEXT...  16 MB: an MBR, one FAT16 partition at
+                                   sector 2048, the files in its root
+  fatimg.py cat IMG NAME           print a root-directory file (8.3 name)
+  fatimg.py ls IMG                 list the root directory
+
+The image has one sector more than the disk it describes: DeSmuME's
+CompactFlash drops writes to an image's last sector.
+"""
+import struct
+import sys
+
+SEC = 512
+TOTAL = 32768            # 16 MB
+START = 2048             # partition start
+PSIZE = TOTAL - START
+SPC = 4                  # sectors per cluster
+RESERVED = 4
+ROOT_ENTRIES = 512
+FATSZ = 30               # sectors per FAT: covers ~7680 clusters
+
+
+def short(name):
+    base, _, ext = name.upper().partition(".")
+    return (base[:8].ljust(8) + ext[:3].ljust(3)).encode()
+
+
+def make(path, files):
+    img = bytearray(SEC * (TOTAL + 1))
+    mbr = bytearray(SEC)
+    struct.pack_into("<B3sB3sII", mbr, 0x1BE, 0x00, b"\xfe\xff\xff", 0x06,
+                     b"\xfe\xff\xff", START, PSIZE)
+    mbr[510:512] = b"\x55\xaa"
+    img[:SEC] = mbr
+    bs = bytearray(SEC)
+    bs[0:3] = b"\xeb\x3c\x90"
+    bs[3:11] = b"MOOSE   "
+    struct.pack_into("<HBHBHHBHHHII", bs, 11, SEC, SPC, RESERVED, 2,
+                     ROOT_ENTRIES, PSIZE, 0xF8, FATSZ, 63, 255, START, 0)
+    struct.pack_into("<BBBI11s8s", bs, 36, 0x80, 0, 0x29, 0x4D4F4F53,
+                     b"MOOSE SD   ", b"FAT16   ")
+    bs[510:512] = b"\x55\xaa"
+    p = START * SEC
+    img[p:p + SEC] = bs
+    fat = bytearray(FATSZ * SEC)
+    struct.pack_into("<HH", fat, 0, 0xFFF8, 0xFFFF)
+    root = bytearray(ROOT_ENTRIES * 32)
+    root[0:11] = b"MOOSE SD   "
+    root[11] = 0x08                      # volume label
+    data = p + (RESERVED + 2 * FATSZ + ROOT_ENTRIES * 32 // SEC) * SEC
+    clus = 2
+    for i, (name, text) in enumerate(files, 1):
+        body = text.encode()
+        n = max(1, -(-len(body) // (SPC * SEC)))
+        e = 32 * i
+        root[e:e + 11] = short(name)
+        root[e + 11] = 0x20              # archive
+        struct.pack_into("<HI", root, e + 26, clus, len(body))
+        for k in range(n):
+            struct.pack_into("<H", fat, 2 * (clus + k), clus + k + 1 if k < n - 1 else 0xFFFF)
+        o = data + (clus - 2) * SPC * SEC
+        img[o:o + len(body)] = body
+        clus += n
+    for f in range(2):
+        o = p + (RESERVED + f * FATSZ) * SEC
+        img[o:o + len(fat)] = fat
+    o = p + (RESERVED + 2 * FATSZ) * SEC
+    img[o:o + len(root)] = root
+    open(path, "wb").write(img)
+
+
+def volume(img):
+    start = struct.unpack_from("<I", img, 0x1BE + 8)[0]
+    p = start * SEC
+    sec, spc, res, nfats, nroot, _, _, fatsz = struct.unpack_from("<HBHBHHBH", img, p + 11)
+    fat = p + res * sec
+    root = fat + nfats * fatsz * sec
+    data = root + nroot * 32
+    return fat, root, nroot, data, spc * sec
+
+
+def entries(img):
+    fat, root, nroot, data, csize = volume(img)
+    for i in range(nroot):
+        e = root + 32 * i
+        if img[e] == 0:
+            break
+        if img[e] == 0xE5 or img[e + 11] & 0x0F == 0x0F or img[e + 11] & 0x08:
+            continue
+        name = img[e:e + 8].decode().rstrip()
+        ext = img[e + 8:e + 11].decode().rstrip()
+        clus, size = struct.unpack_from("<HI", img, e + 26)
+        yield (name + "." + ext if ext else name), clus, size
+
+
+def read(img, clus, size):
+    fat, _, _, data, csize = volume(img)
+    out = bytearray()
+    while 2 <= clus < 0xFFF8 and len(out) < size:
+        o = data + (clus - 2) * csize
+        out += img[o:o + csize]
+        clus = struct.unpack_from("<H", img, fat + 2 * clus)[0]
+    return bytes(out[:size])
+
+
+def main():
+    cmd, path = sys.argv[1:3]
+    if cmd == "make":
+        make(path, [a.split("=", 1) for a in sys.argv[3:]])
+        return
+    img = open(path, "rb").read()
+    if cmd == "ls":
+        for name, _, size in entries(img):
+            print(name, size)
+    elif cmd == "cat":
+        want = sys.argv[3].upper()
+        for name, clus, size in entries(img):
+            if name == want:
+                sys.stdout.write(read(img, clus, size).decode(errors="replace"))
+                return
+        sys.exit(f"{want}: not on the card")
+
+
+if __name__ == "__main__":
+    main()

@@ -36,7 +36,7 @@ per=$($FLTHDR busybox_unstripped | awk '/Data Start/{ds=strtonum($3)} /BSS End/{
 echo "busybox per-process RAM: $per bytes (data + bss + stack)"
 cp busybox_unstripped /out/busybox
 R=$W/rootfs
-rm -rf $R && mkdir -p $R/{bin,sbin,etc,proc,dev,root,tmp}
+rm -rf $R && mkdir -p $R/{bin,sbin,etc,proc,dev,root,tmp,sd}
 cp busybox_unstripped $R/bin/busybox
 while read -r p; do
   case "$p" in ""|/bin/busybox) continue;; esac
@@ -113,6 +113,11 @@ enter
 wait 2000
 log step date
 wait 2500
+type clear; cat /sd/hello.txt; echo written by moose > /sd/moose.txt; sync; echo 3 > /proc/sys/vm/drop_caches; cat /sd/moose.txt; ls /sd
+enter
+wait 3000
+log step sd
+wait 2500
 quit
 SCRIPT
 ln -sf /bin/desk $R/bin/desktest
@@ -132,11 +137,25 @@ cat > $R/etc/inittab <<'TAB'
 ::sysinit:/bin/mount -t devpts devpts /dev/pts
 ::sysinit:/bin/sh -c 'a=$(cut -d" " -f1 /proc/uptime); seq 1 300; b=$(cut -d" " -f1 /proc/uptime); echo "scroll-bench: 300 lines $a $b" > /tmp/bench'
 ::sysinit:/bin/echo 'Moose Linux (mainline 7.3.9) on the Nintendo DS'
+::sysinit:/bin/sh /etc/sdmount
 ::sysinit:/usr/bin/free -k
 ::sysinit:/bin/sh -c 'sleep 1; echo uptime: $(cat /proc/uptime); grep -E "nds|NDS" /proc/interrupts'
 ::sysinit:/bin/sh -c 'dmesg | grep -E "cr=|CPU:"; cat /tmp/bench'
 tty1::respawn:-/bin/sh
 TAB
+# The SD card (mach-nds/dldi.c): FAT, on its first partition or the whole card
+cat > $R/etc/sdmount <<'SH'
+#!/bin/sh
+grep -q ' dldi$' /proc/partitions ||
+  { echo "no sd card (see: dmesg | grep dldi)"; exit 0; }
+mount -t vfat -o noatime,flush /dev/dldi1 /sd 2>/dev/null ||
+  mount -t vfat -o noatime,flush /dev/dldi /sd 2>/dev/null ||
+  { echo "no sd card (see: dmesg | grep dldi)"; exit 0; }
+echo 300 > /proc/sys/vm/dirty_expire_centisecs
+set -- $(df -k /sd | tail -1)
+echo "sd card on /sd: $4 KB free"
+SH
+chmod 755 $R/etc/sdmount
 echo 'export PATH=/bin:/sbin; export PS1="nds:\w# "' > $R/etc/profile
 genromfs -f /out/rootfs.romfs -d $R -V nds-root
 echo "rootfs: $(du -sk $R | cut -f1) KB, $(wc -l < busybox.links) applets; romfs $(stat -c %s /out/rootfs.romfs) bytes"

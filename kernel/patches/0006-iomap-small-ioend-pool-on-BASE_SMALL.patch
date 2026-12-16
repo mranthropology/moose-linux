@@ -1,0 +1,32 @@
+iomap: reserve a small ioend pool on BASE_SMALL systems
+
+iomap_ioend_init() reserves 4 * (PAGE_SIZE / SECTOR_SIZE) entries in each
+of two biosets with BIOSET_NEED_BVECS, and every bvec entry is sized for
+BIO_MAX_VECS: with 4 KiB pages that is 2 x 32 x 4 KiB = 256 KiB of slab,
+taken at boot by any kernel with CONFIG_BLOCK, whether or not a filesystem
+ever uses iomap writeback.
+
+On a CONFIG_BASE_SMALL kernel reserve BIO_POOL_SIZE entries, as fs_bio_set
+does. The pool is a forward-progress guarantee under memory pressure;
+any number of entries gives that.
+
+Found on the Nintendo DS (2 MiB for the kernel and userland), where the
+block layer for its SD card took 356 KiB of slab, 256 KiB of it here.
+
+--- a/fs/iomap/ioend.c	2026-12-16 14:25:38.472724104 +0000
++++ b/fs/iomap/ioend.c	2026-12-16 14:25:38.951048198 +0000
+@@ -527,7 +527,13 @@
+ 
+ static int __init iomap_ioend_init(void)
+ {
+-	const unsigned int nr_mempool_entries = 4 * (PAGE_SIZE / SECTOR_SIZE);
++	/*
++	 * Each entry holds a bio with room for BIO_MAX_VECS vectors (4 KiB),
++	 * twice over: 256 KiB of the 2 MiB a Nintendo DS has. On a small
++	 * system the BIO_POOL_SIZE that fs_bio_set reserves will do.
++	 */
++	const unsigned int nr_mempool_entries = IS_ENABLED(CONFIG_BASE_SMALL) ?
++		BIO_POOL_SIZE : 4 * (PAGE_SIZE / SECTOR_SIZE);
+ 	int error;
+ 
+ 	error = bioset_init(&iomap_ioend_bioset, nr_mempool_entries,
