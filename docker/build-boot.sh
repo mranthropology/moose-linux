@@ -33,8 +33,8 @@ cpp -nostdinc -undef -P -x assembler-with-cpp -DROMFS_SIZE=$ROMFS_SIZE /kernel/d
 B=/tmp/boot; mkdir -p $B
 ${CROSS}gcc -mcpu=arm946e-s -nostdlib -Wl,-Ttext=0x02000000 -DDTB_ADDR=0x02240000 -DKERNEL_ADDR=0x02008000 -DROMFS_ADDR=0x02280000 -o $B/stub9.elf /boot/stub9.S
 # ARM7 companion firmware (boot/arm7): freestanding, ARMv4T only, no libgcc
-${CROSS}gcc -mcpu=arm7tdmi -marm -O2 -Wall -Werror -ffreestanding -fno-builtin -nostdlib \
-  -fno-asynchronous-unwind-tables -Wl,--no-warn-rwx-segments,--build-id=none -T /boot/arm7/arm7.ld -o $B/stub7.elf /boot/arm7/start.S /boot/arm7/main.c
+${CROSS}gcc -mcpu=arm7tdmi -marm -O2 -Wall -Werror -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -nostdlib \
+  -fno-asynchronous-unwind-tables -Wl,--no-warn-rwx-segments,--build-id=none -T /boot/arm7/arm7.ld -o $B/stub7.elf /boot/arm7/start.S /boot/arm7/main.c /boot/arm7/wifi.c
 ! ${CROSS}objdump -d $B/stub7.elf | grep -E '\s(blx|clz|ldrd|strd|pld)\s' || { echo "FAIL: ARMv5 instruction in ARM7 firmware"; exit 1; }
 ${CROSS}objcopy -O binary -j .text $B/stub9.elf $B/stub9.bin
 ${CROSS}objcopy -O binary -j .text $B/stub7.elf $B/stub7.bin

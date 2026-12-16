@@ -63,6 +63,11 @@ Type `desk` and press `RET`.
    - `echo $HOME` says `/home`. `echo hi > $HOME/note.txt`, and after `poweroff` the card has `moose/home/note.txt`.
    - `cp /bin/hello1 /opt/bin/` and then `hello1` runs it from the card (it prints one line and waits; press Ctrl and C to stop it).
 9. **Switching off.** Type `poweroff` at a shell, or in desk tap **OFF**, then **SURE?** within 3 seconds. The DS should switch itself off after a second or two. Switch it on and boot Moose again: the "Volume was not properly unmounted" message should be gone. If it still appears once, that's the mark left by an earlier power switch; after one clean power-off it should stay away.
+10. **WiFi scan** (needs the new build: the ARM7 firmware is v4; `dmesg | grep protocol` should say `protocol v4`). Make sure WiFi isn't switched off on the DS, and stand within range of your network. Then:
+    - `wifi scan`: after "scanning..." it should take 2 to 3 seconds and list the networks it heard: bssid (the access point's address), channel, signal (a raw number: higher is stronger), `open` or `wep`, and the name. Your network should be there. Phones' WPA networks show as `wep` for now (the DS sees only "encrypted").
+    - `wifi`: should then say `radio: on, RF type 3` and a MAC address. That's your DS's own address, the same as in its WiFi settings.
+    - Touch and the buttons should keep working while it scans.
+    - If it says `didn't start (error N)`, or `no answer from the ARM7`, or the list is empty, note which. Run `dmesg | tail`, take a photo, and try `wifi scan` a second time.
 - Two apps can run at once (their pictures live in spare video memory); a third button press is ignored.
 - The buttons type into the front terminal: the D-pad and A through the green highlight on desk's keyboard, Start Enter, B Backspace, Select Tab, X space, Y `/`. L and R latch Shift and Ctrl. Apps in front (worm, setup) still get the D-pad and A directly.
 
@@ -76,3 +81,4 @@ Type `desk` and press `RET`.
   - **Text that stops**, or `Kernel panic`: a photo of the top screen.
 - A photo of both screens at the prompt, and what the keyboard and X/Y did.
 - What `draw` did, and a photo of its three `draw:` lines.
+- For WiFi: a photo of `wifi scan` and of `wifi`, and whether your network was in the list.

@@ -132,6 +132,18 @@ if [ $booted = 0 ]; then
   sleep 3; screen dpadcon
   grep -q '^df$' $T/dpadcon.txt && grep -q 'Filesystem' $T/dpadcon.txt && dpad_ok=0
 fi
+# 4c. WiFi (milestone 1): "wifi scan" through /dev/wifi and the ARM7. The
+#    emulator has no WiFi chip, so any clean answer passes (a count of
+#    networks, or "didn't start" with an error); a hang would fail it and
+#    every later step. The real scan is a hardware test.
+wifi_ok=1
+if [ $booted = 0 ]; then
+  for xy in 56,108 152,108 96,132 152,108 96,180 64,132 88,156 48,132 136,156 236,132; do	# wifi scan RET
+    tap ${xy%,*} ${xy#*,}; sleep 0.3
+  done
+  sleep 6; screen wifi
+  grep -qE "^[0-9]+ networks?$|radio: didn't start" $T/wifi.txt && wifi_ok=0
+fi
 # 5. Desktop groundwork (Phase 8 milestone 1): /bin/draw maps both screens,
 #    takes the bottom one from the keyboard, follows the stylus via evdev
 draw_ok=1; draw_px=; top_px=; back_px=
@@ -189,7 +201,7 @@ fi
 grep -vE '^(ALSA lib|Failed to Initialize|Microphone init|DeSmuME [0-9]|/usr/games)' $T/emu.log > $T/kernel.log
 grep -q 'Linux version 7' $T/kernel.log; check debug-log $? "$(grep -c . $T/kernel.log) lines in kernel.log"
 ! grep -qE 'Kernel panic|Oops|Unable to handle|BUG:' $T/kernel.log; check no-panic-log $? ""
-grep -q 'ARM7 firmware up, protocol v3' $T/kernel.log; check arm7-link $? "$(grep -o 'protocol v[0-9]*' $T/kernel.log | head -1)"
+grep -q 'ARM7 firmware up, protocol v4' $T/kernel.log; check arm7-link $? "$(grep -o 'protocol v[0-9]*' $T/kernel.log | head -1)"
 pens=$(sed -n 's/.*pen down at \([0-9]*\),\([0-9]*\).*/\1 \2/p' $T/kernel.log | head -2 | tr '\n' ' ')
 echo "$pens" | awk '{ok = NF == 4 && ($1-100)^2 <= 4 && ($2-50)^2 <= 4 && ($3-200)^2 <= 4 && ($4-60)^2 <= 4; exit !ok}'
 check touch $? "taps at 100,50 and 200,60 read as: ${pens:-none}"
@@ -198,6 +210,8 @@ check dpad-console $? "padtest's D-pad and A typed: $(grep -m1 '^df$' $T/dpadcon
 grep -q 'on-screen keyboard on the bottom screen' $T/kernel.log && [ $osk_ok = 0 ]
 check osk-typing $? "typed 'echo hi' + RET on the bottom screen"
 grep -q 'MPU region 3: BG VRAM' $T/kernel.log && grep -q 'fb1: 256x192, 16 bpp' $T/kernel.log && [ $draw_ok = 0 ]
+[ $wifi_ok = 0 ]
+check wifi-scan $? "$(grep -E "networks?$|radio:|scan:" $T/wifi.txt 2>/dev/null | tail -1)"
 check draw-run $? "$(grep '^draw: ' $T/drawn.txt 2>/dev/null | tr '\n' ' ')"
 yellow "$draw_px" && [ "$(echo "$top_px" | awk -F, '{print ($1 > 240 && $2 > 240 && $3 > 240)}')" = 1 ]
 check draw-stylus $? "stroke on the bottom screen: $draw_px; marker on top: $top_px"

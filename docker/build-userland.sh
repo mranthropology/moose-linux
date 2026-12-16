@@ -54,6 +54,8 @@ rm -f $R/bin/*.gdb
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/mputest $U/tests/mputest.c
 # draw: both screens + stylus from user space (Phase 8 milestone 1)
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/draw $U/apps/draw.c
+# wifi: the radio through /dev/wifi (WiFi milestone 1: status, scan)
+${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/wifi $U/apps/wifi.c
 # desk: the desktop (Phase 8 milestone 2). Its font is the kernel's MINI4x6.
 F=$W/linux-7.3.9/lib/fonts/font_mini_4x6.c
 { echo "/* Generated from linux-7.3.9 lib/fonts/font_mini_4x6.c (GPL-2.0). */"

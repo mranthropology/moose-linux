@@ -6,7 +6,7 @@
  *
  * The touchscreen controller, X/Y and the hinge switch are wired only to
  * the ARM7. Its firmware (boot/arm7 in the Moose Linux tree) polls them once a
- * frame and sends one 32-bit word per change. Protocol v3, bits 31:28 type:
+ * frame and sends one 32-bit word per change. Protocol v4, bits 31:28 type:
  *   HELLO  0x1  [15:0] protocol version
  *   INPUT  0x2  [24] X  [25] Y  [26] pen down  [27] lid closed
  *               [11:0] touch ADC x, [23:12] touch ADC y
@@ -15,7 +15,8 @@
  * and takes requests: RTC_GET 0x3; RTC_DATE 0x4 then RTC_TIME 0x5 to set
  * the clock (DATE's and TIME's layouts). Both answer with DATE and TIME.
  * POWEROFF 0x6 (v3) switches the DS off through its power management chip:
- * this is the machine's power-off handler.
+ * this is the machine's power-off handler. WiFi (v4): WIFI 0x5 events and
+ * the WIFI_BUF 0x7 / WIFI_SCAN 0x8 requests, handled in wifi.c.
  * Keep in step with boot/arm7/arm7.h.
  *
  * The clock holds local time, as the DS's own settings set it; Linux
@@ -51,6 +52,7 @@
 #define MSG_INPUT		0x2
 #define MSG_DATE		0x3
 #define MSG_TIME		0x4
+#define MSG_WIFI		0x5
 #define REQ_RTC_GET		0x3
 #define REQ_RTC_DATE		0x4
 #define REQ_RTC_TIME		0x5
@@ -88,6 +90,7 @@ struct nds_arm7 {
 	struct input_dev *input;
 	struct nds_cal cal;
 	struct nds_osk *osk;
+	struct nds_wifi *wifi;
 	bool pen;
 	struct completion rtc_done;
 	u32 rtc_date, rtc_time;
@@ -153,6 +156,9 @@ static irqreturn_t nds_arm7_irq(int irq, void *data)
 			a->rtc_time = w;
 			complete(&a->rtc_done);
 			break;
+		case MSG_WIFI:
+			nds_wifi_msg(a->wifi, w);
+			break;
 		default:
 			dev_warn_ratelimited(a->dev, "unknown message %08x\n", w);
 		}
@@ -165,7 +171,7 @@ static irqreturn_t nds_arm7_irq(int irq, void *data)
 
 /* ---- real-time clock ---- */
 
-static int nds_rtc_send(struct nds_arm7 *a, u32 w)
+int nds_arm7_send(struct nds_arm7 *a, u32 w)
 {
 	int i;
 
@@ -187,7 +193,7 @@ static int nds_rtc_ask(struct nds_arm7 *a, const u32 *w, int n,
 
 	reinit_completion(&a->rtc_done);
 	for (i = 0; i < n; i++) {
-		err = nds_rtc_send(a, w[i]);
+		err = nds_arm7_send(a, w[i]);
 		if (err)
 			return err;
 	}
@@ -291,7 +297,7 @@ static int nds_arm7_power_off(struct sys_off_data *data)
 {
 	struct nds_arm7 *a = data->cb_data;
 
-	nds_rtc_send(a, (u32)REQ_POWEROFF << 28);
+	nds_arm7_send(a, (u32)REQ_POWEROFF << 28);
 	mdelay(1000);			/* the power goes in a few ms */
 	dev_emerg(a->dev, "still running: ARM7 firmware older than v3?\n");
 	return NOTIFY_DONE;
@@ -355,6 +361,11 @@ static int nds_arm7_probe(struct platform_device *pdev)
 	writew(FIFO_ENABLE | FIFO_RECV_IRQ | FIFO_ERROR | FIFO_SEND_CLEAR,
 	       a->ipc + IPCFIFOCNT);
 	nds_rtc_register(a);
+	a->wifi = nds_wifi_probe(dev, a);
+	if (IS_ERR(a->wifi)) {
+		dev_warn(dev, "no /dev/wifi: %pe\n", a->wifi);
+		a->wifi = NULL;
+	}
 	err = devm_register_power_off_handler(dev, nds_arm7_power_off, a);
 	if (err)
 		dev_warn(dev, "no power-off handler: %pe\n", ERR_PTR(err));

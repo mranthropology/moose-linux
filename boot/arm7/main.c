@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * ARM7 companion firmware for Moose Linux (mainline), v3.
+ * ARM7 companion firmware for Moose Linux (mainline), v4.
  *
  * The ARM9 runs Linux. Some hardware is wired only to the ARM7: the
  * touchscreen controller (on the SPI bus), the X and Y buttons, the lid
  * switch, the real-time clock. This program polls the inputs once a frame
  * and reports changes to the ARM9 over the IPC FIFO, and answers the
- * ARM9's clock requests (protocol in arm7.h). No IRQs, no libraries.
+ * ARM9's clock requests (protocol in arm7.h). The WiFi chip is driven
+ * from wifi.c. No IRQs, no libraries.
  *
  * Register details: GBATEK (problemkaputt.de/gbatek.htm).
  */
 #include <stdint.h>
 #include "arm7.h"
+#include "fw.h"
 
 #define REG16(a)	(*(volatile uint16_t *)(a))
 #define REG32(a)	(*(volatile uint32_t *)(a))
@@ -153,7 +155,7 @@ static int fifo_send(uint32_t w)
 }
 
 /* for replies the ARM9 is waiting for: wait a little for room */
-static void fifo_reply(uint32_t w)
+void fifo_reply(uint32_t w)
 {
 	int i;
 
@@ -164,9 +166,9 @@ static void fifo_reply(uint32_t w)
 static void wait_vblank(void)
 {
 	while (VCOUNT >= 192)
-		;
+		wifi_poll();
 	while (VCOUNT < 192)
-		;
+		wifi_poll();
 }
 
 #define TSC_AGREE	32	/* two conversions this close (ADC units, ~2 px) */
@@ -235,6 +237,10 @@ static void arm9_request(uint32_t w)
 	case NDS_REQ_RTC_GET:
 		rtc_report();
 		break;
+	case NDS_REQ_WIFI_BUF:
+	case NDS_REQ_WIFI_SCAN:
+		wifi_request(w);
+		break;
 	case NDS_REQ_POWEROFF:
 		pm_write(PM_CONTROL, PM_SYSTEM_OFF);
 		for (;;)			/* until the power goes */
@@ -270,13 +276,14 @@ int main(void)
 		rtc_xfer(RTC_CMD(RTC_STATUS1, 0), &status, 1);
 	}
 	fifo_send(NDS_MSG(NDS_MSG_HELLO) | NDS_ARM7_PROTO_VERSION);
-	NOCASH("arm7: firmware v3 running\n");
+	NOCASH("arm7: firmware v4 running\n");
 
 	for (;;) {
 		uint16_t k;
 		uint32_t w = NDS_MSG(NDS_MSG_INPUT);
 
 		wait_vblank();
+		wifi_frame();
 		while (!(IPCFIFOCNT & FIFO_RECV_EMPTY))
 			arm9_request(IPCFIFORECV);
 		k = KEYXY;
