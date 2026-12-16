@@ -14,5 +14,5 @@ fi
 docker build -q -t dsl-emu emu >/dev/null 2>&1
 # moose-linux-ds-mpcf.nds: the same image with the test DLDI driver patched in
 docker run --rm -e ROM="${ROM:-moose-linux-ds-mpcf.nds}" -e BOOT_TIMEOUT="${BOOT_TIMEOUT:-40}" \
-  -e MIN_FREE_KB="${MIN_FREE_KB:-950}" \
+  -e MIN_FREE_KB="${MIN_FREE_KB:-940}" \
   -v "$PWD/out:/out" -v "$PWD/emu:/emu:ro" dsl-emu /emu/boottest.sh

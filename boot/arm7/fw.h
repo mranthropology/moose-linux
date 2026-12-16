@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 /* main.c */
+int fifo_send(uint32_t w);
 void fifo_reply(uint32_t w);
 
 /* wifi.c */

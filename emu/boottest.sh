@@ -19,7 +19,7 @@ sleep 2
 # The card: a FAT16 image in the GBA slot's emulated CompactFlash, which the
 # test image's DLDI driver (boot/dldi-mpcf) reads and writes
 python3 -I /emu/fatimg.py make $T/card.img "hello.txt=hello from the card
-"
+" "moose/opt/bin/net=@/out/sd/moose/opt/bin/net"
 stdbuf -oL desmume-cli --disable-sound --cflash-image $T/card.img /out/$ROM > $T/emu.log 2>&1 &
 EMU=$!
 
@@ -132,17 +132,29 @@ if [ $booted = 0 ]; then
   sleep 3; screen dpadcon
   grep -q '^df$' $T/dpadcon.txt && grep -q 'Filesystem' $T/dpadcon.txt && dpad_ok=0
 fi
-# 4c. WiFi (milestone 1): "wifi scan" through /dev/wifi and the ARM7. The
-#    emulator has no WiFi chip, so any clean answer passes (a count of
-#    networks, or "didn't start" with an error); a hang would fail it and
-#    every later step. The real scan is a hardware test.
-wifi_ok=1
+# 4c. WiFi: "wifi scan" through /dev/wifi and the ARM7. The emulator has
+#    no WiFi chip, so any clean answer passes (a count of networks, or
+#    "didn't start" with an error); a hang would fail it and every later
+#    step. Then "wifi join moose" must say there's no such network, and
+#    "net up" (lwIP, from the card's /opt/bin) that it isn't connected.
+#    Scanning and joining for real are hardware tests.
+wifi_ok=1; join_ok=1; net_ok=1
 if [ $booted = 0 ]; then
   for xy in 56,108 152,108 96,132 152,108 96,180 64,132 88,156 48,132 136,156 236,132; do	# wifi scan RET
     tap ${xy%,*} ${xy#*,}; sleep 0.3
   done
   sleep 6; screen wifi
   grep -qE "^[0-9]+ networks?$|radio: didn't start" $T/wifi.txt && wifi_ok=0
+  for xy in 56,108 152,108 96,132 152,108 96,180 144,132 168,108 152,108 136,156 96,180 152,156 168,108 168,108 64,132 72,108 236,132; do	# wifi join moose RET
+    tap ${xy%,*} ${xy#*,}; sleep 0.3
+  done
+  sleep 6
+  for xy in 136,156 72,108 104,108 96,180 136,108 184,108 236,132; do	# net up RET
+    tap ${xy%,*} ${xy#*,}; sleep 0.3
+  done
+  sleep 4; screen net
+  grep -q "join: no network named moose in range" $T/net.txt && join_ok=0
+  grep -q "net: not connected" $T/net.txt && net_ok=0
 fi
 # 5. Desktop groundwork (Phase 8 milestone 1): /bin/draw maps both screens,
 #    takes the bottom one from the keyboard, follows the stylus via evdev
@@ -201,7 +213,7 @@ fi
 grep -vE '^(ALSA lib|Failed to Initialize|Microphone init|DeSmuME [0-9]|/usr/games)' $T/emu.log > $T/kernel.log
 grep -q 'Linux version 7' $T/kernel.log; check debug-log $? "$(grep -c . $T/kernel.log) lines in kernel.log"
 ! grep -qE 'Kernel panic|Oops|Unable to handle|BUG:' $T/kernel.log; check no-panic-log $? ""
-grep -q 'ARM7 firmware up, protocol v4' $T/kernel.log; check arm7-link $? "$(grep -o 'protocol v[0-9]*' $T/kernel.log | head -1)"
+grep -q 'ARM7 firmware up, protocol v5' $T/kernel.log; check arm7-link $? "$(grep -o 'protocol v[0-9]*' $T/kernel.log | head -1)"
 pens=$(sed -n 's/.*pen down at \([0-9]*\),\([0-9]*\).*/\1 \2/p' $T/kernel.log | head -2 | tr '\n' ' ')
 echo "$pens" | awk '{ok = NF == 4 && ($1-100)^2 <= 4 && ($2-50)^2 <= 4 && ($3-200)^2 <= 4 && ($4-60)^2 <= 4; exit !ok}'
 check touch $? "taps at 100,50 and 200,60 read as: ${pens:-none}"
@@ -212,6 +224,10 @@ check osk-typing $? "typed 'echo hi' + RET on the bottom screen"
 grep -q 'MPU region 3: BG VRAM' $T/kernel.log && grep -q 'fb1: 256x192, 16 bpp' $T/kernel.log && [ $draw_ok = 0 ]
 [ $wifi_ok = 0 ]
 check wifi-scan $? "$(grep -E "networks?$|radio:|scan:" $T/wifi.txt 2>/dev/null | tail -1)"
+[ $join_ok = 0 ]
+check wifi-join $? "$(grep -E "join:|moose" $T/net.txt 2>/dev/null | tail -1)"
+[ $net_ok = 0 ]
+check net-card $? "net from /opt/bin on the card: $(grep -E "^net:" $T/net.txt 2>/dev/null | tail -1)"
 check draw-run $? "$(grep '^draw: ' $T/drawn.txt 2>/dev/null | tr '\n' ' ')"
 yellow "$draw_px" && [ "$(echo "$top_px" | awk -F, '{print ($1 > 240 && $2 > 240 && $3 > 240)}')" = 1 ]
 check draw-stylus $? "stroke on the bottom screen: $draw_px; marker on top: $top_px"

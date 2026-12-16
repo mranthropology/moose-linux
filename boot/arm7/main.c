@@ -146,7 +146,7 @@ static void rtc_xfer(uint8_t cmd, uint8_t *data, int n)
 }
 
 /* 1 if sent; 0 if the FIFO is full (the ARM9 hasn't drained it) */
-static int fifo_send(uint32_t w)
+int fifo_send(uint32_t w)
 {
 	if (IPCFIFOCNT & FIFO_SEND_FULL)
 		return 0;

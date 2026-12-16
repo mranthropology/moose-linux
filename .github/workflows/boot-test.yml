@@ -86,5 +86,6 @@ jobs:
           path: |
             out/test/
             out/moose-linux-ds.nds
+            out/sd/
             out/config-boot
           if-no-files-found: ignore

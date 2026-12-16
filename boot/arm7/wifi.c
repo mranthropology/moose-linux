@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * ARM7 firmware: the WiFi chip (WiFi milestone 1: power up and passive scan).
+ * ARM7 firmware: the WiFi chip: power up, passive scan, joining an open
+ * network, and Ethernet frames to and from the ARM9.
  *
  * The chip is reachable only from the ARM7. On the first scan request we
  * read the WiFi calibration data from the firmware flash, power the chip up
@@ -415,11 +416,284 @@ static void note_network(int len, int rssi)
 	sh->naps = n + 1;
 }
 
+/*
+ * Joining (milestone 2): open-system authentication, then association,
+ * each sent up to JOIN_TRIES times, JOIN_WAIT frames apart. Once joined,
+ * data frames go to and from the ARM9 as Ethernet frames through two
+ * rings of slots in main RAM (struct nds_wifi_slot): the producer fills
+ * a slot's data, then sets its length; the consumer empties it and sets
+ * the length back to 0.
+ */
+#define W_TX_RETRY	0x02c
+#define W_TXBUF_LOC3	0x0a8
+#define W_TXBUSY	0x0b6
+#define JOIN_TRIES	4
+#define JOIN_WAIT	15	/* frames, ~250 ms */
+#define RATE_1M		0x0a
+#define RATE_2M		0x14
+
+enum { J_IDLE, J_AUTH, J_ASSOC, J_UP };
+static int join, join_tries, join_frames;
+static struct nds_wifi_slot *rx_ring, *tx_ring;
+static int rx_slots, tx_slots, rx_head, tx_tail;
+static int tx_busy, tx_frames;	/* in the air: TX slot + 1, -1 management */
+static uint16_t seq;
+
+static void ev(int e, uint32_t data)
+{
+	fifo_reply(NDS_MSG(NDS_MSG_WIFI) | e << 24 | (data & 0xffffff));
+}
+
+static int same_mac(const uint8_t *a, const uint8_t *b)
+{
+	int i;
+
+	for (i = 0; i < 6; i++)
+		if (a[i] != b[i])
+			return 0;
+	return 1;
+}
+
+/* bytes into MAC RAM at an even offset, halfwords at a time */
+static void mac_put(uint32_t off, const volatile uint8_t *p, int n)
+{
+	int i;
+
+	for (i = 0; i + 1 < n; i += 2)
+		MACRAM(off + i) = p[i] | p[i + 1] << 8;
+	if (i < n)
+		MACRAM(off + i) = p[i];
+}
+
+static void mac_put16(uint32_t off, uint16_t v)
+{
+	MACRAM(off) = v;
+}
+
+/* 802.11 header at MAC 12: fc, duration, addr1-3, sequence */
+static void tx_header(uint16_t fc, const uint8_t *a1, const uint8_t *a3)
+{
+	mac_put16(12, fc);
+	mac_put16(14, 0);
+	mac_put(16, a1, 6);
+	mac_put(22, sh->mac, 6);
+	mac_put(28, a3, 6);
+	mac_put16(34, seq++ << 4);
+}
+
+/* send what's at MAC 12 (n bytes, FCS not included) from TX slot LOC3 */
+static void tx_go(int n, int rate, int slot)
+{
+	mac_put16(0, 0);		/* status: the chip writes 1 when sent */
+	mac_put16(2, 0);
+	mac_put16(4, 0);
+	mac_put16(6, 0);
+	mac_put16(8, rate);
+	mac_put16(10, n + 4);
+	W(W_TX_RETRY) = 0x0707;
+	W(W_TXBUF_LOC3) = 0x8000;	/* MAC offset 0 */
+	W(W_TXREQ_SET) = 0x000d;
+	tx_busy = slot;
+	tx_frames = 0;
+}
+
+static void send_auth(void)
+{
+	static const uint8_t body[6] = { 0, 0, 1, 0, 0, 0 };	/* open, seq 1 */
+
+	tx_header(0x00b0, sh->join_bssid, sh->join_bssid);
+	mac_put(36, body, 6);
+	tx_go(30, RATE_1M, -1);
+}
+
+static void send_assoc(void)
+{
+	static const uint8_t rates[6] = { 1, 4, 0x82, 0x84, 0x8b, 0x96 };
+	int n = sh->join_ssid_len > 32 ? 32 : sh->join_ssid_len;
+	uint8_t b[4 + 2 + 32 + 6];
+	int i, len = 0;
+
+	b[len++] = 0x01;	/* capability: ESS */
+	b[len++] = 0x00;
+	b[len++] = 10;		/* listen interval */
+	b[len++] = 0;
+	b[len++] = 0;		/* SSID */
+	b[len++] = n;
+	for (i = 0; i < n; i++)
+		b[len++] = sh->join_ssid[i];
+	for (i = 0; i < 6; i++)
+		b[len++] = rates[i];
+	tx_header(0x0000, sh->join_bssid, sh->join_bssid);
+	mac_put(36, b, len);
+	tx_go(24 + len, RATE_1M, -1);
+}
+
+static void join_fail(int code, int status)
+{
+	if (join == J_UP)
+		W(W_RXFILTER) = 0x0181;
+	join = J_IDLE;
+	W(W_AID_FULL) = 0;
+	ev(NDS_WIFI_EV_JOIN, (status & 0xffff) << 8 | code);
+}
+
+/* management frames from the network we're joining (or joined) */
+static void rx_mgmt(int len)
+{
+	int st = frame[0] & 0xf0, status;
+
+	if (len < 24 || !same_mac(frame + 10, sh->join_bssid) ||
+	    !same_mac(frame + 4, sh->mac))
+		return;
+	switch (st) {
+	case 0xb0:		/* authentication: alg, seq 2, status */
+		if (join != J_AUTH || len < 30 || frame[26] != 2)
+			return;
+		status = frame[28] | frame[29] << 8;
+		if (status) {
+			join_fail(NDS_JOIN_AUTH_REFUSED, status);
+			return;
+		}
+		join = J_ASSOC;
+		join_tries = 0;
+		join_frames = JOIN_WAIT;	/* send at the next frame */
+		break;
+	case 0x10:		/* association response: caps, status, AID */
+		if (join != J_ASSOC || len < 30)
+			return;
+		status = frame[26] | frame[27] << 8;
+		if (status) {
+			join_fail(NDS_JOIN_ASSOC_REFUSED, status);
+			return;
+		}
+		W(W_AID_FULL) = (frame[28] | frame[29] << 8) & 0x3fff;
+		W(W_RXFILTER) = 0x0581;
+		join = J_UP;
+		rx_head = 0;
+		tx_tail = 0;
+		ev(NDS_WIFI_EV_JOIN, NDS_JOIN_OK);
+		break;
+	case 0xa0:		/* disassociated */
+	case 0xc0:		/* deauthenticated */
+		if (join != J_IDLE)
+			join_fail(NDS_JOIN_LOST, len >= 26 ?
+				  frame[24] | frame[25] << 8 : 0);
+		break;
+	}
+}
+
+/* a data frame from the access point: to the ARM9 as Ethernet */
+static void rx_data(uint32_t base, uint32_t len, uint16_t fc)
+{
+	struct nds_wifi_slot *s;
+	uint32_t hdr = (fc & 0x80) ? 26 : 24, n, i;
+	uint8_t h[34];
+
+	if ((fc & 0x0300) != 0x0200 || (fc & 0x4070))
+		return;		/* only From-DS, unencrypted, with data */
+	if (len < hdr + 8 || !rx_ring)
+		return;
+	for (i = 0; i < hdr + 8; i += 2) {
+		uint16_t v = rx16(base + 12 + i);
+
+		h[i] = v;
+		h[i + 1] = v >> 8;
+	}
+	if (!same_mac(h + 10, sh->join_bssid) || same_mac(h + 16, sh->mac))
+		return;		/* not our network, or our own echoed back */
+	if (h[hdr] != 0xaa || h[hdr + 1] != 0xaa || h[hdr + 2] != 0x03 ||
+	    h[hdr + 3] || h[hdr + 4] || h[hdr + 5])
+		return;		/* not LLC/SNAP-encapsulated Ethernet */
+	n = len - hdr - 8;
+	s = &rx_ring[rx_head];
+	if (s->len || 15 + n > NDS_WIFI_SLOT)	/* +1: halfword copy */
+		return;		/* ARM9 is behind: drop */
+	for (i = 0; i < 6; i++) {
+		s->data[i] = h[4 + i];		/* destination: addr1 */
+		s->data[6 + i] = h[16 + i];	/* source: addr3 */
+	}
+	s->data[12] = h[hdr + 6];
+	s->data[13] = h[hdr + 7];
+	for (i = 0; i < n; i += 2) {
+		uint16_t v = rx16(base + 12 + hdr + 8 + i);
+
+		*(volatile uint16_t *)&s->data[14 + i] = v;
+	}
+	asm volatile("" ::: "memory");
+	s->len = 14 + n;		/* last: hands the slot over */
+	if (++rx_head == rx_slots)
+		rx_head = 0;
+	fifo_send(NDS_MSG(NDS_MSG_WIFI) | NDS_WIFI_EV_RING << 24);
+}
+
+/* an Ethernet frame from the ARM9: out as 802.11 data to the AP */
+static void tx_data(int slot)
+{
+	static const uint8_t llc[6] = { 0xaa, 0xaa, 0x03, 0, 0, 0 };
+	struct nds_wifi_slot *s = &tx_ring[slot];
+	int n = s->len;
+
+	if (n < 14 || n > NDS_WIFI_SLOT) {
+		s->len = 0;
+		return;
+	}
+	tx_header(0x0108, sh->join_bssid, (const uint8_t *)s->data);
+	mac_put(36, llc, 6);
+	mac_put(42, &s->data[12], 2);		/* EtherType */
+	mac_put(44, &s->data[14], n - 14);
+	tx_go(24 + 8 + n - 14, RATE_2M, slot + 1);
+}
+
+static void tx_poll(void)
+{
+	if (tx_busy) {
+		if ((W(W_TXBUSY) & 0x08) && tx_frames < 30)
+			return;
+		if (tx_busy > 0) {
+			tx_ring[tx_busy - 1].len = 0;	/* slot free again */
+			fifo_send(NDS_MSG(NDS_MSG_WIFI) |
+				  NDS_WIFI_EV_RING << 24);
+		}
+		tx_busy = 0;
+	}
+	if (join == J_UP && tx_ring && tx_ring[tx_tail].len) {
+		int slot = tx_tail;
+
+		if (++tx_tail == tx_slots)
+			tx_tail = 0;
+		tx_data(slot);
+	}
+}
+
+static void rx_frame(uint32_t base, uint32_t len, int rssi)
+{
+	uint16_t fc = rx16(base + 12);
+	uint32_t i, n;
+
+	if ((fc & 0x0c) == 0x08) {			/* data */
+		if (join == J_UP)
+			rx_data(base, len, fc);
+		return;
+	}
+	if ((fc & 0x0c) != 0 || (!scanning && join == J_IDLE))
+		return;					/* control, or unwanted */
+	n = len < sizeof(frame) ? len : sizeof(frame);
+	for (i = 0; i < n; i += 2) {
+		uint16_t h = rx16(base + 12 + i);
+
+		frame[i] = h;
+		frame[i + 1] = h >> 8;
+	}
+	if (scanning)
+		note_network(n, rssi);
+	if (join != J_IDLE)
+		rx_mgmt(n);
+}
+
 /* Drain the receive ring. Called often (while the main loop waits). */
 void wifi_poll(void)
 {
-	uint32_t base, len, full, i;
-	int rssi;
+	uint32_t base, len, full;
 
 	if (state != 1)
 		return;
@@ -427,31 +701,22 @@ void wifi_poll(void)
 		base = (uint32_t)W(W_RXBUF_READCSR) << 1;
 		if (base < RX_BEGIN || base >= RX_END) {
 			W(W_RXBUF_READCSR) = W(W_RXBUF_WRCSR);	/* lost: resync */
-			return;
+			break;
 		}
 		len = rx16(base + 8);
 		full = 12 + ((len + 3) & ~3u);
 		if (full > RX_END - RX_BEGIN) {
 			W(W_RXBUF_READCSR) = W(W_RXBUF_WRCSR);
-			return;
+			break;
 		}
-		if (scanning && sh) {
-			rssi = rx16(base + 10) & 0xff;
-			if (len > sizeof(frame))
-				len = sizeof(frame);
-			for (i = 0; i < len; i += 2) {
-				uint16_t h = rx16(base + 12 + i);
-
-				frame[i] = h;
-				frame[i + 1] = h >> 8;
-			}
-			note_network(len, rssi);
-		}
+		if (sh)
+			rx_frame(base, len, rx16(base + 10) & 0xff);
 		base += full;
 		if (base >= RX_END)
 			base -= RX_END - RX_BEGIN;
 		W(W_RXBUF_READCSR) = base >> 1;
 	}
+	tx_poll();
 }
 
 static int channel_ok(int ch)
@@ -465,8 +730,7 @@ static void scan_next(void)
 		;
 	if (scan_ch > 13) {
 		scanning = 0;
-		fifo_reply(NDS_MSG(NDS_MSG_WIFI) | NDS_WIFI_EV_SCAN << 24 |
-			   sh->naps);
+		ev(NDS_WIFI_EV_SCAN, sh->naps);
 		return;
 	}
 	set_channel(scan_ch);
@@ -478,6 +742,46 @@ void wifi_frame(void)
 {
 	if (scanning && ++scan_frames >= DWELL_FRAMES)
 		scan_next();
+	if (tx_busy)
+		tx_frames++;
+	if ((join == J_AUTH || join == J_ASSOC) && ++join_frames >= JOIN_WAIT) {
+		if (tx_busy)
+			return;		/* try again next frame */
+		if (join_tries++ >= JOIN_TRIES) {
+			join_fail(join == J_AUTH ? NDS_JOIN_NO_AUTH :
+				  NDS_JOIN_NO_ASSOC, 0);
+			return;
+		}
+		join_frames = 0;
+		if (join == J_AUTH)
+			send_auth();
+		else
+			send_assoc();
+	}
+}
+
+/* power up on first use; 0 if the radio is on */
+static int radio_on(void)
+{
+	int i;
+
+	if (!state) {
+		int err = wifi_up();
+
+		state = err ? -1 : 1;
+		for (i = 0; i < 6; i++)
+			sh->mac[i] = fw[FW_MAC + i];
+		sh->rf_type = fw[FW_RF_TYPE];
+		ev(NDS_WIFI_EV_UP, (err & 0xff) << 8 | (err ? 0 : fw[FW_RF_TYPE]));
+	}
+	return state == 1 ? 0 : -1;
+}
+
+static void *main_ram(uint32_t a, uint32_t size)
+{
+	if (a >= 0x02000000 && a + size <= 0x02400000 && !(a & 31))
+		return (void *)a;
+	return 0;
 }
 
 void wifi_request(uint32_t w)
@@ -487,34 +791,56 @@ void wifi_request(uint32_t w)
 
 	switch (NDS_MSG_TYPE(w)) {
 	case NDS_REQ_WIFI_BUF:
-		/* only main RAM, word aligned */
-		if (addr >= 0x02000000 && addr < 0x02400000 && !(addr & 3))
-			sh = (struct nds_wifi_shared *)addr;
+		/* only main RAM, cache-line aligned */
+		sh = main_ram(addr, sizeof(*sh));
 		break;
 	case NDS_REQ_WIFI_SCAN:
-		if (!sh || scanning) {
-			fifo_reply(NDS_MSG(NDS_MSG_WIFI) | NDS_WIFI_EV_SCAN << 24);
+		if (!sh || scanning || join != J_IDLE || radio_on()) {
+			if (sh)
+				sh->naps = 0;
+			ev(NDS_WIFI_EV_SCAN, 0);
 			break;
-		}
-		if (!state) {
-			int err = wifi_up();
-
-			state = err ? -1 : 1;
-			for (i = 0; i < 6; i++)
-				sh->mac[i] = fw[FW_MAC + i];
-			sh->rf_type = fw[FW_RF_TYPE];
-			fifo_reply(NDS_MSG(NDS_MSG_WIFI) | NDS_WIFI_EV_UP << 24 |
-				   (err & 0xff) << 8 |
-				   (err ? 0 : fw[FW_RF_TYPE]));
 		}
 		sh->naps = 0;
-		if (state != 1) {
-			fifo_reply(NDS_MSG(NDS_MSG_WIFI) | NDS_WIFI_EV_SCAN << 24);
-			break;
-		}
 		scanning = 1;
 		scan_ch = 0;
 		scan_next();
+		break;
+	case NDS_REQ_WIFI_JOIN:
+		if (!sh || radio_on()) {
+			ev(NDS_WIFI_EV_JOIN, NDS_JOIN_RADIO);
+			break;
+		}
+		rx_slots = sh->rx_slots;
+		tx_slots = sh->tx_slots;
+		rx_ring = main_ram(sh->rx_ring, rx_slots * sizeof(*rx_ring));
+		tx_ring = main_ram(sh->tx_ring, tx_slots * sizeof(*tx_ring));
+		if (!rx_ring || !tx_ring || !rx_slots || !tx_slots ||
+		    sh->join_channel < 1 || sh->join_channel > 13) {
+			rx_ring = tx_ring = 0;
+			ev(NDS_WIFI_EV_JOIN, NDS_JOIN_BAD_REQUEST);
+			break;
+		}
+		scanning = 0;
+		set_channel(sh->join_channel);
+		for (i = 0; i < 3; i++)
+			W(W_BSSID + i * 2) = sh->join_bssid[i * 2] |
+					     sh->join_bssid[i * 2 + 1] << 8;
+		W(W_RXFILTER) = 0x0581;
+		join = J_AUTH;
+		join_tries = 0;
+		join_frames = JOIN_WAIT;	/* first try at the next frame */
+		break;
+	case NDS_REQ_WIFI_LEAVE:
+		if (join != J_IDLE) {
+			join = J_IDLE;
+			W(W_AID_FULL) = 0;
+			for (i = 0; i < 3; i++)
+				W(W_BSSID + i * 2) = 0;
+			W(W_RXFILTER) = 0x0181;
+		}
+		rx_ring = tx_ring = 0;
+		ev(NDS_WIFI_EV_JOIN, NDS_JOIN_LEFT);
 		break;
 	}
 }

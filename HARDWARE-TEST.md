@@ -68,6 +68,12 @@ Type `desk` and press `RET`.
     - `wifi`: should then say `radio: on, RF type 3` and a MAC address. That's your DS's own address, the same as in its WiFi settings.
     - Touch and the buttons should keep working while it scans.
     - If it says `didn't start (error N)`, or `no answer from the ARM7`, or the list is empty, note which. Run `dmesg | tail`, take a photo, and try `wifi scan` a second time.
+11. **Joining your network and ping** (ARM7 firmware v5: `protocol v5` in dmesg). First copy the new `net` program to the card: on the computer, copy `out/sd/moose/opt/bin/net` into the card's `moose/opt/bin` folder (the folder Moose made for `/opt`). It lives on the card, not in the ROM, so it only uses RAM while it runs.
+    - `wifi join NAME` (your network's name exactly as `wifi scan` shows it; spaces are fine). It scans, then should say `NAME: joined, channel N, access point ...`. The name is saved in `moose/wifi.conf`, so next time plain `wifi join` is enough.
+    - `wifi` should now also show `joined: NAME`.
+    - `net up`: "asking for an address (DHCP)..." then `address 192.168..., gateway ..., dns ...` within a few seconds.
+    - `net ping 192.168.1.1` (your gateway's address from `net up`), then `net ping example.com` (needs DNS). Each line should say `reply in N ms`.
+    - If join fails, the message says where: "no answer from the network", "refused" with a code, or "no network named". If `net up` says "no address from DHCP", or ping gets no replies, note it: that points at the data path (frames in or out). `wifi leave` disconnects.
 - Two apps can run at once (their pictures live in spare video memory); a third button press is ignored.
 - The buttons type into the front terminal: the D-pad and A through the green highlight on desk's keyboard, Start Enter, B Backspace, Select Tab, X space, Y `/`. L and R latch Shift and Ctrl. Apps in front (worm, setup) still get the D-pad and A directly.
 
@@ -82,3 +88,4 @@ Type `desk` and press `RET`.
 - A photo of both screens at the prompt, and what the keyboard and X/Y did.
 - What `draw` did, and a photo of its three `draw:` lines.
 - For WiFi: a photo of `wifi scan` and of `wifi`, and whether your network was in the list.
+- For joining: photos of `wifi join`, `net up` and `net ping`.

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0
- * ARM7 <-> ARM9 IPC FIFO protocol, version 4. Shared with the kernel's
+ * ARM7 <-> ARM9 IPC FIFO protocol, version 5. Shared with the kernel's
  * arch/arm/mach-nds/arm7.c (keep the two in step).
  *
  * Every message is one 32-bit word; bits 31:28 are the type.
@@ -35,11 +35,23 @@
  *                         calibration data, 3 baseband or 4 RF chip
  *                         not answering)
  *                 2 SCAN  done: [7:0] networks in the shared area
+ *
+ * WiFi joining and data (v5)
+ *   ARM9 -> ARM7  WIFI_JOIN  0x9  join the network in the shared area's
+ *                                 join_* fields (open networks), using its
+ *                                 rx_ring/tx_ring slots for data
+ *                 WIFI_LEAVE 0xa  stop (no reply needed; sends JOIN LEFT)
+ *   ARM7 -> ARM9  WIFI 0x5 event
+ *                 3 JOIN  [7:0] NDS_JOIN_* result, [23:8] 802.11 status or
+ *                         reason code; also sent if the network drops us
+ *                 4 RING  a slot changed hands (an RX slot filled, a TX
+ *                         slot freed). Only a hint: it's dropped if the
+ *                         FIFO is full, so the ARM9 also checks on a timer.
  */
 #ifndef NDS_ARM7_PROTO_H
 #define NDS_ARM7_PROTO_H
 
-#define NDS_ARM7_PROTO_VERSION	4
+#define NDS_ARM7_PROTO_VERSION	5
 
 #define NDS_MSG_TYPE(w)		((w) >> 28)
 #define NDS_MSG(t)		((unsigned int)(t) << 28)
@@ -56,6 +68,19 @@
 #define NDS_REQ_WIFI_SCAN	0x8
 #define NDS_WIFI_EV_UP		1
 #define NDS_WIFI_EV_SCAN	2
+#define NDS_WIFI_EV_JOIN	3
+#define NDS_WIFI_EV_RING	4
+#define NDS_REQ_WIFI_JOIN	0x9
+#define NDS_REQ_WIFI_LEAVE	0xa
+#define NDS_JOIN_OK		0
+#define NDS_JOIN_NO_AUTH	1	/* no answer to authentication */
+#define NDS_JOIN_AUTH_REFUSED	2
+#define NDS_JOIN_NO_ASSOC	3	/* no answer to association */
+#define NDS_JOIN_ASSOC_REFUSED	4
+#define NDS_JOIN_LOST		5	/* the network dropped us */
+#define NDS_JOIN_RADIO		6	/* the radio isn't working */
+#define NDS_JOIN_BAD_REQUEST	7
+#define NDS_JOIN_LEFT		8
 
 #define NDS_IN_X		(1u << 24)
 #define NDS_IN_Y		(1u << 25)
@@ -83,6 +108,27 @@ struct nds_wifi_shared {
 	unsigned char rf_type;
 	unsigned char naps;
 	struct nds_wifi_ap ap[NDS_WIFI_APS];
+	/* v5: written by the ARM9 before WIFI_JOIN */
+	unsigned char join_bssid[6];
+	unsigned char join_channel;
+	unsigned char join_ssid_len;
+	unsigned char join_ssid[32];
+	unsigned int rx_ring, tx_ring;	/* main-RAM addresses, 32-aligned */
+	unsigned char rx_slots, tx_slots;
+	unsigned char pad[6];
 } __attribute__((packed));
+
+/*
+ * A ring slot holds one Ethernet frame (destination, source, EtherType,
+ * payload: no FCS). The producer writes data, then len; the consumer
+ * reads, then sets len to 0. len has a cache line to itself.
+ */
+#define NDS_WIFI_SLOT		1536
+
+struct nds_wifi_slot {
+	volatile unsigned short len;
+	unsigned char pad[30];
+	volatile unsigned char data[NDS_WIFI_SLOT];
+} __attribute__((aligned(32)));
 
 #endif

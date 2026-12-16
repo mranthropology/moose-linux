@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0
 """A small FAT16 card image for the storage boot test (no dosfstools here).
 
-  fatimg.py make IMG FILE=TEXT...  16 MB: an MBR, one FAT16 partition at
-                                   sector 2048, the files in its root
+  fatimg.py make IMG PATH=TEXT...  16 MB: an MBR, one FAT16 partition at
+                                   sector 2048, and the files (PATH may
+                                   have folders; =@HOSTFILE for bytes)
   fatimg.py cat IMG PATH           print a file (8.3 names: moose/home/x.txt)
   fatimg.py ls IMG [DIR]           list the root directory, or DIR
   fatimg.py dirty IMG              "dirty" or "clean": the mark Linux sets
@@ -31,6 +32,8 @@ def short(name):
 
 
 def make(path, files):
+    """files: (PATH, VALUE) pairs. PATH may have folders (moose/opt/bin/net);
+    VALUE is the text, or @HOSTFILE for a file's bytes."""
     img = bytearray(SEC * (TOTAL + 1))
     mbr = bytearray(SEC)
     struct.pack_into("<B3sB3sII", mbr, 0x1BE, 0x00, b"\xfe\xff\xff", 0x06,
@@ -53,19 +56,53 @@ def make(path, files):
     root[0:11] = b"MOOSE SD   "
     root[11] = 0x08                      # volume label
     data = p + (RESERVED + 2 * FATSZ + ROOT_ENTRIES * 32 // SEC) * SEC
-    clus = 2
-    for i, (name, text) in enumerate(files, 1):
-        body = text.encode()
-        n = max(1, -(-len(body) // (SPC * SEC)))
-        e = 32 * i
-        root[e:e + 11] = short(name)
-        root[e + 11] = 0x20              # archive
-        struct.pack_into("<HI", root, e + 26, clus, len(body))
+    csize = SPC * SEC
+    nextc = [2]
+
+    def store(body):                     # a cluster chain holding body
+        n = max(1, -(-len(body) // csize))
+        c = nextc[0]
         for k in range(n):
-            struct.pack_into("<H", fat, 2 * (clus + k), clus + k + 1 if k < n - 1 else 0xFFFF)
-        o = data + (clus - 2) * SPC * SEC
+            struct.pack_into("<H", fat, 2 * (c + k), c + k + 1 if k < n - 1 else 0xFFFF)
+        o = data + (c - 2) * csize
         img[o:o + len(body)] = body
-        clus += n
+        nextc[0] += n
+        return c
+
+    def entry(buf, i, name, attr, clus, size):
+        e = 32 * i
+        buf[e:e + 11] = name if isinstance(name, bytes) else short(name)
+        buf[e + 11] = attr
+        struct.pack_into("<HI", buf, e + 26, clus, size)
+
+    tree = {}
+    for name, val in files:
+        body = open(val[1:], "rb").read() if val.startswith("@") else val.encode()
+        parts = name.split("/")
+        d = tree
+        for part in parts[:-1]:
+            d = d.setdefault(part, {})
+        d[parts[-1]] = body
+
+    def fill(d, buf, first, me, parent):
+        i = first
+        if me:                           # a subfolder: . and ..
+            entry(buf, 0, b".          ", 0x10, me, 0)
+            entry(buf, 1, b"..         ", 0x10, parent, 0)
+            i = 2
+        for name, v in d.items():
+            if isinstance(v, dict):
+                c = store(bytes(csize))  # one cluster: 64 entries
+                sub = bytearray(csize)
+                fill(v, sub, 0, c, me)
+                o = data + (c - 2) * csize
+                img[o:o + csize] = sub
+                entry(buf, i, name, 0x10, c, 0)
+            else:
+                entry(buf, i, name, 0x20, store(v), len(v))
+            i += 1
+
+    fill(tree, root, 1, 0, 0)
     for f in range(2):
         o = p + (RESERVED + f * FATSZ) * SEC
         img[o:o + len(fat)] = fat
@@ -138,7 +175,8 @@ def main():
             print(name, size)
     elif cmd == "cat":
         clus, size = find(img, sys.argv[3])
-        sys.stdout.write(read(img, clus, size).decode(errors="replace"))
+        sys.stdout.flush()
+        sys.stdout.buffer.write(read(img, clus, size))
 
 
 if __name__ == "__main__":

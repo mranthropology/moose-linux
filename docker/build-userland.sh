@@ -54,8 +54,25 @@ rm -f $R/bin/*.gdb
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/mputest $U/tests/mputest.c
 # draw: both screens + stylus from user space (Phase 8 milestone 1)
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/draw $U/apps/draw.c
-# wifi: the radio through /dev/wifi (WiFi milestone 1: status, scan)
+# wifi: the radio through /dev/wifi (scan, join, status)
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/wifi $U/apps/wifi.c
+# net: lwIP 2.2.1 (BSD licence) as the TCP/IP stack, in user space: the
+# kernel's own stack is ~1 MB, too big for the DS (WiFi milestone 2).
+# ~62 KB of code, so it goes on the SD card (out/sd/moose/opt/bin, /opt/bin
+# on the DS) instead of the ROMfs, which stays in RAM all the time.
+LWIP=STABLE-2_2_1_RELEASE
+LWIP_SHA=ce0b7461c0ad9602c376f0bf07c5eb7253b48c7bf66f011c6bf3e2a96731c539
+[ -f $W/src/lwip-$LWIP.tar.gz ] || wget -q -O $W/src/lwip-$LWIP.tar.gz https://github.com/lwip-tcpip/lwip/archive/refs/tags/$LWIP.tar.gz
+echo "$LWIP_SHA  $W/src/lwip-$LWIP.tar.gz" | sha256sum -c --quiet || { echo "FAIL: lwIP checksum"; rm -f $W/src/lwip-$LWIP.tar.gz; exit 1; }
+rm -rf $W/lwip /out/sd && mkdir -p $W/lwip /out/sd/moose/opt/bin && tar -C $W/lwip --strip-components=1 -xzf $W/src/lwip-$LWIP.tar.gz
+L=$W/lwip/src
+LWIP_C=
+for f in core/{init,def,dns,inet_chksum,ip,mem,memp,netif,pbuf,raw,stats,sys,tcp,tcp_in,tcp_out,timeouts,udp} \
+         core/ipv4/{acd,dhcp,etharp,icmp,ip4,ip4_addr,ip4_frag} netif/ethernet; do
+  LWIP_C="$LWIP_C $L/$f.c"
+done
+${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -Wno-address $XIPFLAGS -I$U/net -I$L/include -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/net $U/net/net.c $LWIP_C
+rm -f /out/sd/moose/opt/bin/*.gdb
 # desk: the desktop (Phase 8 milestone 2). Its font is the kernel's MINI4x6.
 F=$W/linux-7.3.9/lib/fonts/font_mini_4x6.c
 { echo "/* Generated from linux-7.3.9 lib/fonts/font_mini_4x6.c (GPL-2.0). */"
