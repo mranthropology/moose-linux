@@ -3,7 +3,8 @@
 
 The kernel console (fbcon) draws the 4x6 "mini" font on a fixed 64x32 grid,
 so each cell of a 256x192 screenshot can be matched exactly against the
-font's glyphs (emu/font4x6.txt). Unknown cells (the cursor, colour changes)
+font's glyphs (emu/font4x6.txt). A cell that doesn't match is tried
+inverted too, for dark text on a light background (the web browser). Unknown cells (the cursor, colour changes)
 come out as '?'. '0' and 'O' share a glyph and both read as '0'.
 
 usage: screen2text.py FONT_TABLE GRAY_RAW
@@ -39,7 +40,11 @@ def decode(glyphs, pix):
                     if pix[base + x] > THRESHOLD:
                         nib |= 8 >> x
                 key += "%x" % nib
-            out.append(glyphs.get(key, " " if key == "000000" else "?"))
+            inv = "".join("%x" % (15 - int(k, 16)) for k in key)
+            if key in ("000000", "ffffff"):
+                out.append(" ")
+            else:
+                out.append(glyphs.get(key) or glyphs.get(inv) or "?")
         rows.append("".join(out).rstrip())
     while rows and not rows[-1]:
         rows.pop()

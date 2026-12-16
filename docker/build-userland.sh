@@ -72,6 +72,9 @@ for f in core/{init,def,dns,inet_chksum,ip,mem,memp,netif,pbuf,raw,stats,sys,tcp
   LWIP_C="$LWIP_C $L/$f.c"
 done
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -Wno-address $XIPFLAGS -I$U/net -I$L/include -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/net $U/net/net.c $U/net/netlib.c $LWIP_C
+# web: the text browser, a desk app on netlib, also on the card. 16 KB of
+# stack (FLAT's default is 4 KB) for its address handling.
+${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -Wno-address $XIPFLAGS -I$U/net -I$L/include -Wl,-elf2flt=-s16384 -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/web $U/web/web.c $U/web/page.c $U/net/netlib.c $U/sdk/libdesk.c $LWIP_C
 rm -f /out/sd/moose/opt/bin/*.gdb
 # desk: the desktop (Phase 8 milestone 2). Its font is the kernel's MINI4x6.
 F=$W/linux-7.3.9/lib/fonts/font_mini_4x6.c
@@ -86,12 +89,12 @@ ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -I/tmp $XIPFLAGS -Wl,-e
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/apps $U/apps/bundle/*.c $U/sdk/libdesk.c
 for a in sysmon worm setup; do ln -sf /bin/apps $R/bin/$a; done
 # desktest: desk driven by a script of input (the boot test runs it). Taps are
-# bottom-screen pixels: launcher row 1 at y 36, x 32 (+TERM), 96 (SYSMON),
-# 160 (WORM), 224 (SETUP); row 2 at y 60, x 40 (CLOSE), 128 (QUIT), 212 (OFF);
+# bottom-screen pixels: launcher row 1 at y 36, x 25 (+TERM), 76 (SYSMON),
+# 127 (WORM), 178 (SETUP), 230 (WEB); row 2 at y 60, x 40 (CLOSE), 128 (QUIT), 212 (OFF);
 # tabs at x 32, 96, 160, 224, y 12.
 cat > $R/etc/desk.test <<'SCRIPT'
 wait 2500
-tap 160 36
+tap 127 36
 wait 1500
 state
 press a
@@ -119,7 +122,7 @@ wait 2500
 tap 40 60
 wait 2500
 state
-tap 224 36
+tap 178 36
 wait 1500
 state
 log step setup
@@ -158,6 +161,29 @@ press a
 press start
 wait 2500
 log step dpad
+wait 2500
+tap 160 12
+wait 600
+tap 40 60
+wait 1500
+tap 230 36
+wait 5000
+log step web
+wait 2500
+press down
+press down
+wait 800
+log step weblink
+wait 2500
+press a
+wait 3000
+log step webnet
+wait 2500
+press start
+wait 500
+type info.cern.ch
+wait 800
+log step webedit
 wait 2500
 quit
 SCRIPT

@@ -136,7 +136,12 @@ void dk_input(int mode)
 
 int dk_wait(struct dk_event *e, int ms)
 {
-	struct pollfd pfd = { DK_EVENTS_FD, POLLIN, 0 };
+	return dk_wait_fd(e, ms, -1);
+}
+
+int dk_wait_fd(struct dk_event *e, int ms, int fd)
+{
+	struct pollfd pfd[2] = { { DK_EVENTS_FD, POLLIN, 0 }, { fd, POLLIN, 0 } };
 	unsigned int until = dk_ms() + ms;
 
 	dk_flush();
@@ -152,15 +157,17 @@ int dk_wait(struct dk_event *e, int ms)
 			have -= sizeof(*e);
 			return 1;
 		}
-		if (poll(&pfd, 1, ms) == 0)
+		if (poll(pfd, fd >= 0 ? 2 : 1, ms) == 0)
 			return 0;
-		if (pfd.revents & POLLIN) {
+		if (fd >= 0 && pfd[1].revents)
+			return 2;
+		if (pfd[0].revents & POLLIN) {
 			int n = read(DK_EVENTS_FD, in + have, sizeof(in) - have);
 
 			if (n <= 0)
 				return -1;
 			have += n;
-		} else if (pfd.revents) {
+		} else if (pfd[0].revents) {
 			return -1;		/* hung up: desk is gone */
 		}
 		if (ms >= 0) {

@@ -30,11 +30,17 @@ enum {
 	DK_OP_TEXT,		/* x y (u16), fg bg (u8), n (u8), n chars; 4x6 font */
 	DK_OP_BLIT,		/* x y w h (u16), w*h bytes (at most DK_BLIT_MAX) */
 	DK_OP_TITLE,		/* n (u8), n chars: the task's tab, up to 7 */
-	DK_OP_INPUT,		/* mode (u8): DK_KEYBOARD or DK_PAD */
+	DK_OP_INPUT,		/* mode (u8): DK_KEYBOARD, DK_PAD or DK_TYPING */
 };
 #define DK_BLIT_MAX	1024
 
-enum { DK_KEYBOARD, DK_PAD };
+/*
+ * DK_KEYBOARD: the keyboard types; every button comes to the app.
+ * DK_PAD: the keyboard's area is a touch pad (DK_EV_TOUCH).
+ * DK_TYPING: as DK_KEYBOARD, but the D-pad and A type through the
+ * keyboard's highlight, as in a terminal (for a text field).
+ */
+enum { DK_KEYBOARD, DK_PAD, DK_TYPING };
 
 /* ---- wire format: desk to app ---- */
 struct dk_event {
@@ -79,6 +85,8 @@ void dk_input(int mode);
 void dk_flush(void);
 /* flush, then wait up to ms (-1: forever): 1 event, 0 timeout, -1 desk gone */
 int dk_wait(struct dk_event *e, int ms);
+/* as dk_wait, also watching fd for input: 2 when fd is ready (or broken) */
+int dk_wait_fd(struct dk_event *e, int ms, int fd);
 
 /* small helpers, in place of stdio */
 unsigned int dk_ms(void);			/* monotonic milliseconds */

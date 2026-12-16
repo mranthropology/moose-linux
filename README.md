@@ -30,6 +30,10 @@ Tested on a DS Lite with a DSpico flashcart; everything also runs in DeSmuME.
   [lwIP](https://savannah.nongnu.org/projects/lwip/): `net up` (DHCP),
   `net ping HOST`, `net get URL` (http:// downloads). The DS's radio is
   802.11b only, with no WPA; WEP isn't supported yet.
+- **Web browser (`web`, desk's WEB button):** plain http:// pages as text,
+  links chosen with the D-pad, an address bar and simple search forms.
+  https links open through [FrogFind](http://frogfind.com/), which fetches
+  them and sends back simple pages. Not yet tested on hardware.
 
 About 900 KB of RAM is free at the shell prompt.
 
@@ -41,8 +45,9 @@ patches (a DSpico with Pico Loader is tested).
 1. Build (below), or take `moose-linux-ds.nds` from a CI run's artifact.
 2. Copy `moose-linux-ds.nds` to the card and start it from the flashcart's
    menu.
-3. For networking, also copy `out/sd/moose/opt/bin/net` into
-   `moose/opt/bin/` on the card (Moose creates the folder on first boot).
+3. For networking, also copy `net` and `web` from `out/sd/moose/opt/bin/`
+   into `moose/opt/bin/` on the card (Moose creates the folder on first
+   boot). They run from the card, so they only use RAM while they run.
 
 [`HARDWARE-TEST.md`](HARDWARE-TEST.md) walks through everything step by step.
 
@@ -81,7 +86,8 @@ every push and uploads `out/test/` and the built image as an artifact.
 | `kernel/configs/`, `kernel/dts/` | config fragments and the device tree |
 | `boot/` | ARM9 boot stub, ARM7 companion firmware (`boot/arm7`, including the WiFi driver), test DLDI driver, `.nds` packer |
 | `userland/apps/` | `desk` and its apps, `draw`, `wifi` |
-| `userland/net/` | `net`: lwIP settings and the DHCP, ping and HTTP client |
+| `userland/net/` | `net`, and netlib: lwIP settings, DHCP, DNS and the HTTP client |
+| `userland/web/` | `web`, the text browser: the HTML-to-text renderer and the desk app |
 | `userland/` | BusyBox config, uClibc XIP support, test programs |
 | `docker/` | build image and the scripts that run inside it |
 | `emu/` | headless DeSmuME image, screen-to-text decoder, FAT image maker, boot test |

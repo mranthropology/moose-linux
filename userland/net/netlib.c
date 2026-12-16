@@ -141,8 +141,8 @@ int nl_input(void)
 
 		n = read(fd, frame, sizeof(frame));
 		if (n <= 0) {
-			if (n < 0 && errno == ENETDOWN)
-				return -1;
+			if (n < 0 && errno != EAGAIN && errno != EINTR)
+				return -1;	/* ENETDOWN: the link dropped */
 			break;
 		}
 		q = pbuf_alloc(PBUF_RAW, n, PBUF_POOL);
@@ -307,6 +307,11 @@ static int hdr_value(struct http *h, const char *name, char *val, int size)
 	return 0;
 }
 
+int http_header(struct http *h, const char *name, char *val, int size)
+{
+	return hdr_value(h, name, val, size);
+}
+
 void http_feed(struct http *h, const char *p, int n)
 {
 	char *end, v[32], c;
@@ -392,7 +397,7 @@ static void http_err(void *arg, err_t e)
 static err_t http_connected(void *arg, struct tcp_pcb *pcb, err_t e)
 {
 	struct http *h = arg;
-	char req[512];
+	static char req[800];
 	int n;
 
 	h->state = HTTP_HEADERS;
@@ -431,7 +436,7 @@ int http_parse_url(const char *url, char *host, int *port, char *path)
 	memcpy(host, p, n);
 	host[n] = 0;
 	*port = colon ? atoi(colon + 1) : 80;
-	if (strlen(slash) > 300)
+	if (strlen(slash) > 600)
 		return -1;
 	path[0] = 0;
 	if (*slash != '/')

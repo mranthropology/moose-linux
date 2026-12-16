@@ -49,8 +49,8 @@ struct http {
 	const char *why;		/* when HTTP_FAILED */
 	int status;			/* the final reply's status code */
 	long length, got;		/* Content-Length (-1 unknown), body bytes */
-	char url[300];			/* where we are (after redirects) */
-	char host[128], path[304];
+	char url[640];			/* where we are (after redirects) */
+	char host[128], path[640];
 	int port, hops, redirected;
 	/* the sink returns 0, or -1 to stop (then why is its message) */
 	int (*sink)(struct http *h, const char *data, int n);
@@ -60,7 +60,7 @@ struct http {
 	ip_addr_t to;
 	char hdr[2048];
 	int hlen;
-	char location[256];
+	char location[640];
 	unsigned int last;
 };
 
@@ -69,6 +69,8 @@ void http_poll(struct http *h);	/* timeouts and redirects; call each loop */
 void http_stop(struct http *h);	/* abandon a transfer */
 void http_feed(struct http *h, const char *p, int n);	/* the reply's bytes (tests) */
 int http_parse_url(const char *url, char *host, int *port, char *path);
+/* a header of the reply (after HTTP_HEADERS): 1 if it's there */
+int http_header(struct http *h, const char *name, char *val, int size);
 
 unsigned int nl_now(void);	/* monotonic milliseconds */
 

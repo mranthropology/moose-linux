@@ -20,7 +20,7 @@
  *
  * Bottom screen:
  *   y   0-23   tabs, one per task: tap to bring it to the front
- *   y  24-71   launcher: +TERM, SYSMON, WORM, SETUP; CLOSE (front task), QUIT,
+ *   y  24-71   launcher: +TERM, SYSMON, WORM, SETUP, WEB; CLOSE (front task), QUIT,
  *              OFF (tap twice: ends the tasks, then init powers the DS off)
  *   y  72-191  keyboard, the same layout as the kernel's; Shift and Ctrl
  *              latch for the next key. The D-pad moves a highlight over the
@@ -616,7 +616,8 @@ static int app_commands(struct task *t)
 			break;
 		}
 		case DK_OP_INPUT:
-			t->input = p[1] == DK_PAD ? DK_PAD : DK_KEYBOARD;
+			t->input = p[1] == DK_PAD || p[1] == DK_TYPING ?
+				   p[1] : DK_KEYBOARD;
 			if (t == &tasks[front])
 				draw_input();
 			break;
@@ -871,8 +872,13 @@ static void reap(void)
 #define LAUNCH_H	48		/* two rows of 24 */
 #define B_PAD		RGB(5, 6, 8)
 
-/* row 1: four starters, 64 px each; row 2: CLOSE, QUIT and OFF, 85 px each */
-static const char *const launch[4] = { "+TERM", "SYSMON", "WORM", "SETUP" };
+/*
+ * row 1: five starters, 51 px each (WEB runs from the card: /opt/bin);
+ * row 2: CLOSE, QUIT and OFF, 85 px each
+ */
+#define N_LAUNCH	5
+#define LAUNCH_W	51
+static const char *const launch[N_LAUNCH] = { "+TERM", "SYSMON", "WORM", "SETUP", "WEB" };
 #define ROW2_W		85
 static unsigned int off_armed;	/* when OFF was tapped once; 0: not armed */
 
@@ -922,8 +928,9 @@ static void draw_bottom(void)
 
 	bot_fill(0, 0, W, H, B_BG);
 	draw_tabs();
-	for (i = 0; i < 4; i++)
-		bot_button(i * 64, LAUNCH_Y, 64, 24, launch[i], B_KEY);
+	for (i = 0; i < N_LAUNCH; i++)
+		bot_button(i * LAUNCH_W, LAUNCH_Y, i < N_LAUNCH - 1 ? LAUNCH_W :
+			   W - i * LAUNCH_W, 24, launch[i], B_KEY);
 	draw_row2();
 	pad_shown = -1;
 	draw_input();
@@ -1022,11 +1029,12 @@ static void launcher(int x, int y)
 		}
 		return;
 	}
-	switch (x / 64) {
+	switch (x / LAUNCH_W) {
 	case 0: start_term(); break;
 	case 1: start_app("/bin/sysmon"); break;
 	case 2: start_app("/bin/worm"); break;
 	case 3: start_app("/bin/setup"); break;
+	default: start_app("/opt/bin/web"); break;
 	}
 }
 
@@ -1175,7 +1183,7 @@ static void button(int code, int value)
 			break;
 	if (i == sizeof(map) / sizeof(map[0]))
 		return;
-	if (!a && map[i].s && !map[i].s[0]) {
+	if ((!a || a->input == DK_TYPING) && map[i].s && !map[i].s[0]) {
 		pad_key(code, value);
 		return;
 	}

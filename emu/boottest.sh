@@ -19,7 +19,7 @@ sleep 2
 # The card: a FAT16 image in the GBA slot's emulated CompactFlash, which the
 # test image's DLDI driver (boot/dldi-mpcf) reads and writes
 python3 -I /emu/fatimg.py make $T/card.img "hello.txt=hello from the card
-" "moose/opt/bin/net=@/out/sd/moose/opt/bin/net"
+" "moose/opt/bin/net=@/out/sd/moose/opt/bin/net" "moose/opt/bin/web=@/out/sd/moose/opt/bin/web"
 stdbuf -oL desmume-cli --disable-sound --cflash-image $T/card.img /out/$ROM > $T/emu.log 2>&1 &
 EMU=$!
 
@@ -206,6 +206,10 @@ if [ $booted = 0 ]; then
   waitlog 'desk: step sd' && screen sd
   waitlog 'desk: step opt' && screen opt
   waitlog 'desk: step dpad' && screen dpad
+  waitlog 'desk: step web' 25 && { screen web; both webpair; }
+  waitlog 'desk: step weblink' && screen weblink
+  waitlog 'desk: step webnet' && screen webnet
+  waitlog 'desk: step webedit' && screen webedit
   waitlog 'back to the keyboard' 10
   sleep 3; screen desk6
   # 8. Power off at the console: init's shutdown action unmounts the card
@@ -282,6 +286,16 @@ img=$(python3 -I /emu/fatimg.py cat $T/card.img moose.txt 2>&1)
 check sd-image $? "the card image, read on the host: moose.txt = '$img'; $(python3 -I /emu/fatimg.py ls $T/card.img | tr '\n' ' ')"
 grep -q '^/ # df$' $T/dpad.txt 2>/dev/null && grep -q '^Filesystem' $T/dpad.txt
 check dpad-desk $? "desk's terminal, D-pad and A: $(grep -m1 '^/ # df' $T/dpad.txt 2>/dev/null); then $(grep -m1 -o '^Filesystem' $T/dpad.txt 2>/dev/null)"
+# the browser, from the card: its start page, a link chosen, opening it
+# without WiFi, and typing an address
+grep -q 'Moose Web' $T/web.txt 2>/dev/null && grep -q 'FrogFind' $T/web.txt
+check web-home $? "web from /opt/bin: $(grep -m1 -o 'Moose Web.*' $T/web.txt 2>/dev/null | head -c 40); $(grep -c '' $T/web.txt 2>/dev/null) rows"
+tail -1 $T/weblink.txt 2>/dev/null | grep -q 'http://frogfind.com/'
+check web-link $? "Down twice: $(tail -1 $T/weblink.txt 2>/dev/null)"
+tail -1 $T/webnet.txt 2>/dev/null | grep -q 'not connected'
+check web-net $? "A without WiFi: $(tail -1 $T/webnet.txt 2>/dev/null)"
+head -1 $T/webedit.txt 2>/dev/null | grep -q '^ *info.cern.ch_'
+check web-edit $? "Start, then typing: $(head -1 $T/webedit.txt 2>/dev/null)"
 note=$(python3 -I /emu/fatimg.py cat $T/card.img moose/home/note.txt 2>&1)
 grep -q '^/home$' $T/opt.txt 2>/dev/null && grep -q '^hello1: uClibc printf works' $T/opt.txt &&
   [ "$note" = /home ] && python3 -I /emu/fatimg.py ls $T/card.img moose/opt/bin | grep -q '^HELLO1 '

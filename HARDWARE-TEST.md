@@ -79,6 +79,11 @@ Type `desk` and press `RET`.
     - `net get http://example.com/ -` prints the page instead of saving it.
     - A bigger file, to see the speed, for example `net get http://ipv4.download.thinkbroadband.com/1MB.zip` (1 MB; it shows KB so far each second). Expect something like 50 to 150 KB/s.
     - Only `http://` works; an `https://` address says so. Many sites redirect http to https, and then it stops with that message.
+13. **The web browser** (new build, and copy both `out/sd/moose/opt/bin/web` and `net` to the card's `moose/opt/bin`). Join first with `wifi join NAME` in a terminal, then in desk tap **WEB** (top right of the launcher). If two other apps are open, close one first: desk has room for two.
+    - The start page should show **Moose Web**, a search field and three links. Press Down to move between them (the chosen one turns white on blue, and the bottom line shows where it goes), Left and Right to page.
+    - Choose **FrogFind** and press A. The bottom line should go through "getting an address", "looking up frogfind.com" and "loading", then show FrogFind's page.
+    - Choose the search field there, press A, type a search with the keyboard (the D-pad and A type, as in a terminal), then Start. Results should load. Open one: FrogFind asks for one "Continue >" first, then the page comes as text.
+    - B goes back; Start lets you type an address, such as `info.cern.ch`.
 - Two apps can run at once (their pictures live in spare video memory); a third button press is ignored.
 - The buttons type into the front terminal: the D-pad and A through the green highlight on desk's keyboard, Start Enter, B Backspace, Select Tab, X space, Y `/`. L and R latch Shift and Ctrl. Apps in front (worm, setup) still get the D-pad and A directly.
 
@@ -95,3 +100,4 @@ Type `desk` and press `RET`.
 - For WiFi: a photo of `wifi scan` and of `wifi`, and whether your network was in the list.
 - For joining: photos of `wifi join`, `net up` and `net ping`.
 - For downloads: what `net get` printed, and the speed.
+- For the browser: photos of a loaded page and of anything that looks wrong, and how long FrogFind's pages took.
