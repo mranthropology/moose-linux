@@ -260,3 +260,12 @@ Rich chose the date and clock as the first setting.
 - `app-setup`: setup shows the boot date;
 - `clock-set`: year up one, then A. `date` shows the new year; `hwclock` and the kernel show the emulator's chip refused it.
 - Screenshot: `out/test/setup-pair.png`.
+
+## 2026-12-16: Milestone 3 and the clock confirmed on hardware
+
+Rich's DS Lite, build 08:31:
+- **Clock:** `date` at boot matches the DS's clock. SETUP said "Clock set". The changed date survived a power cycle, so the ARM7's write sequence works on the real chip.
+- **Apps:** switching between tabs feels smooth, and sysmon refreshes at a good rate.
+- **Keyboard:** the 400 ms repeat delay feels right.
+
+Milestone 3 is done. Worm on the touch pad wasn't reported on.
