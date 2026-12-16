@@ -58,7 +58,10 @@ Type `desk` and press `RET`.
    - Run `dmesg | grep dldi`. It should name the DSpico's driver and the card's size. If it says "no driver patched in", Pico Loader didn't patch it: report that and stop here.
    - `ls /sd` should list the card's files. `cat` a small text file from it.
    - Only after the backup: `echo hello > /sd/moose.txt`, then `sync`. Switch off, put the card in a computer, and check `moose.txt` is there and says hello.
-8. **Switching off.** Type `poweroff` at a shell, or in desk tap **OFF**, then **SURE?** within 3 seconds. The DS should switch itself off after a second or two. Switch it on and boot Moose again: the "Volume was not properly unmounted" message should be gone. If it still appears once, that's the mark left by an earlier power switch; after one clean power-off it should stay away.
+8. **Your own files.** At boot the line should end "; /home and /opt on it". Then:
+   - `echo $HOME` says `/home`. `echo hi > $HOME/note.txt`, and after `poweroff` the card has `moose/home/note.txt`.
+   - `cp /bin/hello1 /opt/bin/` and then `hello1` runs it from the card (it prints one line and waits; press Ctrl and C to stop it).
+9. **Switching off.** Type `poweroff` at a shell, or in desk tap **OFF**, then **SURE?** within 3 seconds. The DS should switch itself off after a second or two. Switch it on and boot Moose again: the "Volume was not properly unmounted" message should be gone. If it still appears once, that's the mark left by an earlier power switch; after one clean power-off it should stay away.
 - Two apps can run at once (their pictures live in spare video memory); a third button press is ignored.
 - The buttons type into the front terminal: A Enter, B Backspace, Start Esc, Select Tab, the D-pad arrows, X space, Y `/`. L and R latch Shift and Ctrl.
 

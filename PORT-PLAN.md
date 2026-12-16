@@ -120,7 +120,7 @@ Nugget's patch is about 6,400 added lines, and much of it is core kernel tuning 
 ### Phase 4: Storage
 1. DSi: SD via the SDMMC controller. It's Toshiba TMIO-style; evaluate mainline `tmio_mmc`. Decide whether the ARM9 or the ARM7 drives it.
 2. DS: block driver calling the DLDI driver the loader leaves in memory, ported from DSLinux. Isolate it. **Written 2026-12-16** (`mach-nds/dldi.c`, a new blk-mq driver, and a 16 KB stub), tested in DeSmuME with our own CompactFlash DLDI driver; see PHASE4-LOG.md. **Confirmed on hardware 2026-12-16** (DSpico, 256 GB card: read, write, clean power-off).
-3. The root stays ROMfs (read-only, run in place). The SD card mounts at `/sd` (done); `/home` and `/opt` for user data and packages can be directories on it.
+3. The root stays ROMfs (read-only, run in place). The SD card mounts at `/sd`; `/home` and `/opt` are links to `moose/home` and `moose/opt` on it, and `/opt/bin` is on the PATH (done 2026-12-16).
 - **Exit:** persistent user data and add-on packages survive reboot.
 - Cost: about 390 KB of RAM (block layer, FAT, buffers), after kernel patch 0006 took back 256 KB of iomap pools.
 

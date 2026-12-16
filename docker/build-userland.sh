@@ -37,6 +37,10 @@ echo "busybox per-process RAM: $per bytes (data + bss + stack)"
 cp busybox_unstripped /out/busybox
 R=$W/rootfs
 rm -rf $R && mkdir -p $R/{bin,sbin,etc,proc,dev,root,tmp,sd}
+# /home and /opt live on the SD card (folder "moose" there); without a card
+# the links point nowhere
+ln -s /sd/moose/home $R/home
+ln -s /sd/moose/opt $R/opt
 cp busybox_unstripped $R/bin/busybox
 while read -r p; do
   case "$p" in ""|/bin/busybox) continue;; esac
@@ -118,6 +122,11 @@ enter
 wait 3000
 log step sd
 wait 2500
+type clear; cp /bin/hello1 /opt/bin/; echo $HOME > $HOME/note.txt; cat $HOME/note.txt; hello1 & sleep 2; kill $!
+enter
+wait 4000
+log step opt
+wait 2500
 quit
 SCRIPT
 ln -sf /bin/desk $R/bin/desktest
@@ -153,8 +162,9 @@ mount -t vfat -o noatime,flush,usefree /dev/dldi1 /sd 2>/dev/null ||
   mount -t vfat -o noatime,flush,usefree /dev/dldi /sd 2>/dev/null ||
   { echo "no sd card (see: dmesg | grep dldi)"; exit 0; }
 echo 300 > /proc/sys/vm/dirty_expire_centisecs
+mkdir -p /sd/moose/home /sd/moose/opt/bin
 set -- $(df -k /sd | tail -1)
-echo "sd card on /sd: $4 KB free"
+echo "sd card on /sd: $4 KB free; /home and /opt on it"
 SH
 chmod 755 $R/etc/sdmount
 # At poweroff (init's shutdown action), before init's own SIGTERM/SIGKILL:
@@ -175,6 +185,11 @@ for d in /dev/dldi1 /dev/dldi; do
 done
 echo "sd card unmounted" > /dev/kmsg
 SH
-echo 'export PATH=/bin:/sbin; export PS1="nds:\w# "' > $R/etc/profile
+# Login shells (the console's, desk's terminals) read this, then ~/.profile:
+# with a card, home is /home and programs in /opt/bin run by name
+cat > $R/etc/profile <<'SH'
+export PATH=/bin:/sbin:/opt/bin
+[ -d /home/ ] && export HOME=/home
+SH
 genromfs -f /out/rootfs.romfs -d $R -V nds-root
 echo "rootfs: $(du -sk $R | cut -f1) KB, $(wc -l < busybox.links) applets; romfs $(stat -c %s /out/rootfs.romfs) bytes"

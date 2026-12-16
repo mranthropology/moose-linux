@@ -4,11 +4,11 @@
 # Results: /out/test/{boot,keys,osk}.txt and .png, /out/test/result.txt,
 # /out/test/kernel.log (kernel messages from the nocash debug console).
 #   BOOT_TIMEOUT  seconds to wait for the shell prompt (default 40)
-#   MIN_FREE_KB   lowest acceptable "free" at boot (default 950: 1380 before the
+#   MIN_FREE_KB   lowest acceptable "free" at boot (default 920: 1380 before the
 #                 block layer and FAT for the SD card, which cost ~370 KB)
 ROM=${ROM:-moose-linux-ds.nds}
 BOOT_TIMEOUT=${BOOT_TIMEOUT:-40}
-MIN_FREE_KB=${MIN_FREE_KB:-950}
+MIN_FREE_KB=${MIN_FREE_KB:-920}
 T=/out/test
 mkdir -p $T && rm -f $T/*
 export DISPLAY=:99 SDL_AUDIODRIVER=dummy PATH=$PATH:/usr/games
@@ -76,7 +76,7 @@ echo "boot screen after ${i}s:"; sed 's/^/  | /' $B; echo
 check prompt $booted "shell prompt after init (${i}s)"
 ! grep -qE 'Kernel panic|Oops|Unable to handle|BUG:' $B; check no-panic $? ""
 grep -q 'Moose Linux (mainline' $B; check banner $? ""
-grep -q 'sd card on /sd: [0-9]* KB free' $B; check sd-mount $? "$(grep -o 'sd card on.*' $B)"
+grep -q 'sd card on /sd: [0-9]* KB free; /home and /opt on it' $B; check sd-mount $? "$(grep -o 'sd card on.*' $B)"
 
 up=$(sed -n 's/^uptime: \([0-9.]*\).*/\1/p' $B)
 awk -v u="${up:-0}" 'BEGIN{exit !(u >= 1.0)}'; check timer-sleep $? "uptime ${up:-none} s after sleep 1"
@@ -161,6 +161,7 @@ if [ $booted = 0 ]; then
   waitlog 'desk: step setyear' && screen setyear
   waitlog 'desk: step date' && screen date
   waitlog 'desk: step sd' && screen sd
+  waitlog 'desk: step opt' && screen opt
   waitlog 'back to the keyboard' 10
   sleep 3; screen desk6
   # 8. Power off at the console: init's shutdown action unmounts the card
@@ -227,6 +228,10 @@ check sd-rw $? "read a file from the card; wrote one, dropped the caches, read i
 img=$(python3 -I /emu/fatimg.py cat $T/card.img moose.txt 2>&1)
 [ "$img" = "written by moose" ]
 check sd-image $? "the card image, read on the host: moose.txt = '$img'; $(python3 -I /emu/fatimg.py ls $T/card.img | tr '\n' ' ')"
+note=$(python3 -I /emu/fatimg.py cat $T/card.img moose/home/note.txt 2>&1)
+grep -q '^/home$' $T/opt.txt 2>/dev/null && grep -q '^hello1: uClibc printf works' $T/opt.txt &&
+  [ "$note" = /home ] && python3 -I /emu/fatimg.py ls $T/card.img moose/opt/bin | grep -q '^HELLO1 '
+check home-opt $? "HOME=$(grep -m1 '^/home$' $T/opt.txt); moose/home/note.txt on the card: '$note'; ran $(grep -o '^hello1: uClibc printf works' $T/opt.txt) from /opt/bin"
 grep -q 'sd card unmounted' $T/kernel.log && grep -q 'POWERED OFF VIA ARM7' $T/emu.log &&
   [ "$mark_up" = dirty ] && [ "$mark_off" = clean ]
 check poweroff $? "poweroff: card marked $mark_up while mounted, $mark_off after; $(grep -ohE 'POWERED OFF VIA ARM7 SPI POWER DEVICE|still running.*' $T/emu.log $T/kernel.log | head -1)"

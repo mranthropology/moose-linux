@@ -4,8 +4,8 @@
 
   fatimg.py make IMG FILE=TEXT...  16 MB: an MBR, one FAT16 partition at
                                    sector 2048, the files in its root
-  fatimg.py cat IMG NAME           print a root-directory file (8.3 name)
-  fatimg.py ls IMG                 list the root directory
+  fatimg.py cat IMG PATH           print a file (8.3 names: moose/home/x.txt)
+  fatimg.py ls IMG [DIR]           list the root directory, or DIR
   fatimg.py dirty IMG              "dirty" or "clean": the mark Linux sets
                                    while the volume is mounted read-write
 
@@ -84,18 +84,20 @@ def volume(img):
     return fat, root, nroot, data, spc * sec
 
 
-def entries(img):
-    fat, root, nroot, data, csize = volume(img)
-    for i in range(nroot):
-        e = root + 32 * i
-        if img[e] == 0:
+def entries(img, clus=0):
+    """(name, first cluster, size) of each file and directory in the root
+    directory, or in the directory starting at cluster clus."""
+    _, root, nroot, _, _ = volume(img)
+    d = read(img, clus, 1 << 30) if clus else img[root:root + 32 * nroot]
+    for e in range(0, len(d) - 31, 32):
+        if d[e] == 0:
             break
-        if img[e] == 0xE5 or img[e + 11] & 0x0F == 0x0F or img[e + 11] & 0x08:
-            continue
-        name = img[e:e + 8].decode().rstrip()
-        ext = img[e + 8:e + 11].decode().rstrip()
-        clus, size = struct.unpack_from("<HI", img, e + 26)
-        yield (name + "." + ext if ext else name), clus, size
+        if d[e] in (0xE5, 0x2E) or d[e + 11] & 0x0F == 0x0F or d[e + 11] & 0x08:
+            continue                     # deleted, . and .., long names, label
+        name = d[e:e + 8].decode().rstrip()
+        ext = d[e + 8:e + 11].decode().rstrip()
+        first, size = struct.unpack_from("<HI", d, e + 26)
+        yield (name + "." + ext if ext else name), first, size
 
 
 def read(img, clus, size):
@@ -106,6 +108,18 @@ def read(img, clus, size):
         out += img[o:o + csize]
         clus = struct.unpack_from("<H", img, fat + 2 * clus)[0]
     return bytes(out[:size])
+
+
+def find(img, path):
+    clus, size = 0, 0
+    for part in path.upper().strip("/").split("/"):
+        for name, c, n in entries(img, clus):
+            if name == part:
+                clus, size = c, n
+                break
+        else:
+            sys.exit(f"{path}: not on the card")
+    return clus, size
 
 
 def main():
@@ -119,15 +133,12 @@ def main():
         fat16 = struct.unpack_from("<H", img, p + 22)[0] != 0
         print("dirty" if img[p + (0x25 if fat16 else 0x41)] & 1 else "clean")
     elif cmd == "ls":
-        for name, _, size in entries(img):
+        clus = find(img, sys.argv[3])[0] if len(sys.argv) > 3 else 0
+        for name, _, size in entries(img, clus):
             print(name, size)
     elif cmd == "cat":
-        want = sys.argv[3].upper()
-        for name, clus, size in entries(img):
-            if name == want:
-                sys.stdout.write(read(img, clus, size).decode(errors="replace"))
-                return
-        sys.exit(f"{want}: not on the card")
+        clus, size = find(img, sys.argv[3])
+        sys.stdout.write(read(img, clus, size).decode(errors="replace"))
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
 # and keypad input. Exit status 0 = pass. Results in out/test/.
 #   ./test-boot.sh            test the current image
 #   ./test-boot.sh --build    rebuild userland + kernel + .nds first
-# Env: BOOT_TIMEOUT (40 s), MIN_FREE_KB (950), ROM (moose-linux-ds-mpcf.nds).
+# Env: BOOT_TIMEOUT (40 s), MIN_FREE_KB (920), ROM (moose-linux-ds-mpcf.nds).
 set -e
 cd "$(dirname "$0")"
 if [ "$1" = --build ]; then

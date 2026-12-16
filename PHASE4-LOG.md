@@ -80,3 +80,22 @@ Rich's DS Lite, DSpico, 256 GB card, build c73fa2f:
 - **Clean unmount:** on the next boot the "Volume was not properly unmounted" warning is gone.
 
 Phase 4's DS storage is done: the SD card reads, writes and unmounts cleanly. Open: `/home` and `/opt` on the card for user data and packages.
+
+## 2026-12-16: /home and /opt on the card
+
+- **On the card:** a folder `moose`, with `moose/home` and `moose/opt/bin`. `/etc/sdmount` creates them at boot if they're missing.
+- **In the ROMfs:** `/home` and `/opt` are links to `/sd/moose/home` and `/sd/moose/opt`. Without a card they point nowhere.
+- **`/etc/profile`,** read by login shells (the console's and desk's terminals):
+  - `PATH` includes `/opt/bin`, so programs there run by name.
+  - `HOME=/home` when the card is there.
+  - Hush then reads `$HOME/.profile` from the card, for your own settings.
+  - The working directory stays `/`, so the prompt and the tests are unchanged.
+- **Programs on the card** are FLAT binaries like the rest. They can't run in place from FAT, so the kernel loads each one into RAM.
+- **Hush in this build doesn't expand `~`.** Use `$HOME`.
+- **Boot test: 39 checks, all passing.** New: `home-opt`. desk's terminal:
+  1. copies `hello1` to `/opt/bin` and runs it by name;
+  2. writes `$HOME/note.txt`;
+  3. the host finds `moose/home/note.txt` in the card image, and `HELLO1` in `moose/opt/bin`.
+
+  `fatimg.py` can now walk subdirectories.
+- **Memory:** 956–964 KB free at boot. Creating the folders on a fresh card costs 20–30 KB of cache and slab. The floor is now 920 KB.
