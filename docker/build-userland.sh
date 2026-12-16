@@ -11,14 +11,23 @@ CROSS=${GCC%gcc}
 FLTHDR=$(ls $W/x-tools/*/bin/*flthdr | head -1)
 echo "toolchain: $CROSS"
 mkdir -p $W/src
-# fetch FILE URL: retries with a timeout, and only keeps a complete download
-# (a CI run once sat in wget for 47 minutes and then failed).
+# fetch FILE URL...: tries each URL in turn, with retries and a timeout, and
+# only keeps a complete download. busybox.net refuses GitHub's CI runners,
+# so BusyBox also comes from Buildroot's source mirror (checksum pinned).
 fetch() {
-	[ -s "$1" ] && return 0
-	wget -q --tries=5 --timeout=30 --waitretry=10 -O "$1.part" "$2" && mv "$1.part" "$1" ||
-		{ rm -f "$1.part"; echo "FAIL: download $2"; exit 1; }
+	f=$1; shift
+	[ -s "$f" ] && return 0
+	for u in "$@"; do
+		wget -q --tries=2 --timeout=30 --waitretry=5 -O "$f.part" "$u" && mv "$f.part" "$f" && return 0
+		echo "download failed: $u"
+	done
+	rm -f "$f.part"; echo "FAIL: download $f"; exit 1
 }
-fetch $W/src/busybox-$BB_VER.tar.bz2 https://busybox.net/downloads/busybox-$BB_VER.tar.bz2
+BB_SHA=34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2
+fetch $W/src/busybox-$BB_VER.tar.bz2 https://busybox.net/downloads/busybox-$BB_VER.tar.bz2 \
+	https://sources.buildroot.net/busybox/busybox-$BB_VER.tar.bz2
+[ "$BB_VER" != 1.38.0 ] || echo "$BB_SHA  $W/src/busybox-$BB_VER.tar.bz2" | sha256sum -c --quiet ||
+	{ echo "FAIL: BusyBox checksum"; rm -f $W/src/busybox-$BB_VER.tar.bz2; exit 1; }
 rm -rf $W/busybox && mkdir -p $W/busybox && cd $W/busybox
 tar xf $W/src/busybox-$BB_VER.tar.bz2 && cd busybox-$BB_VER
 SYSROOT=$W/sysroot-xip   # docker/build-uclibc.sh: uClibc for XIP (GOT at r10)
