@@ -74,6 +74,11 @@ Type `desk` and press `RET`.
     - `net up`: "asking for an address (DHCP)..." then `address 192.168..., gateway ..., dns ...` within a few seconds.
     - `net ping 192.168.1.1` (your gateway's address from `net up`), then `net ping example.com` (needs DNS). Each line should say `reply in N ms`.
     - If join fails, the message says where: "no answer from the network", "refused" with a code, or "no network named". If `net up` says "no address from DHCP", or ping gets no replies, note it: that points at the data path (frames in or out). `wifi leave` disconnects.
+12. **Downloading with `net get`** (copy the new `out/sd/moose/opt/bin/net` to the card's `moose/opt/bin` again). Joined first (`wifi join`), then:
+    - `cd /home` (on the card), then `net get http://example.com/`: it should print `saved index.html: N bytes ...` and `cat index.html` shows the page's HTML.
+    - `net get http://example.com/ -` prints the page instead of saving it.
+    - A bigger file, to see the speed, for example `net get http://ipv4.download.thinkbroadband.com/1MB.zip` (1 MB; it shows KB so far each second). Expect something like 50 to 150 KB/s.
+    - Only `http://` works; an `https://` address says so. Many sites redirect http to https, and then it stops with that message.
 - Two apps can run at once (their pictures live in spare video memory); a third button press is ignored.
 - The buttons type into the front terminal: the D-pad and A through the green highlight on desk's keyboard, Start Enter, B Backspace, Select Tab, X space, Y `/`. L and R latch Shift and Ctrl. Apps in front (worm, setup) still get the D-pad and A directly.
 
@@ -89,3 +94,4 @@ Type `desk` and press `RET`.
 - What `draw` did, and a photo of its three `draw:` lines.
 - For WiFi: a photo of `wifi scan` and of `wifi`, and whether your network was in the list.
 - For joining: photos of `wifi join`, `net up` and `net ping`.
+- For downloads: what `net get` printed, and the speed.
