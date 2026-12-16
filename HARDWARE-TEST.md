@@ -38,6 +38,18 @@ flashcart or the console. To get out, hold the power button.
    - **If it freezes,** note whether the white block is still stepping, then press B. Then run `cat /tmp/draw.log` (the last 32 touch reports) and photograph it.
    - **The line `draw: VRAM byte writes: ...` is the main thing to report.** It says what the DS does with 8-bit writes to video memory; the emulator says `ignored`.
 
+## The desktop: `desk`
+
+Type `desk` and press `RET`.
+- **Top screen:** a terminal with a shell, the front task.
+- **Bottom screen:** task tabs, four launcher buttons (`+TERM`, `INFO`, `CLOSE`, `QUIT`), and the same keyboard as the console's.
+- Try:
+  1. Type `ls` and `RET` on the keyboard. The output appears on the top screen.
+  2. Tap **+TERM** for a second terminal, type `top`, then tap the `sh 1` tab. The first terminal should be just as you left it. Tap `sh 2` again and `top` is still running.
+  3. Tap **INFO**: memory and the running tasks.
+  4. **CLOSE** ends the front task. **QUIT** ends the desktop and brings the console back.
+- The buttons type into the front terminal: A Enter, B Backspace, Start Esc, Select Tab, the D-pad arrows, X space, Y `/`. L and R latch Shift and Ctrl.
+
 ## What to report
 
 - Which flashcart and menu, for example R4 with Wood, YSMenu or TWiLight Menu++.

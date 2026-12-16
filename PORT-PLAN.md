@@ -224,5 +224,5 @@ Rich chose a PDA-style layout over Nugget's overlapping windows: the front app f
    - The keyboard hands the bottom screen over and takes it back.
    - Touch, keys and lid are readable through `/dev/input/event*`.
    - `/bin/draw` exercises all of it.
-2. **Desktop core:** launcher on the bottom screen, full-screen apps on top, a terminal app (needs ptys back), task switching.
+2. ~~**Desktop core:**~~ **Done 2026-12-15** in DeSmuME (`/bin/desk`); hardware pending. Launcher on the bottom screen, full-screen apps on top, terminals on ptys, task switching, an Info page. See `PHASE8-LOG.md`.
 3. **SDK and apps:** app library and protocol, system monitor, settings, a game; scripted input for tests.

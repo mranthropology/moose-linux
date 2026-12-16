@@ -50,12 +50,22 @@ rm -f $R/bin/*.gdb
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/mputest $U/tests/mputest.c
 # draw: both screens + stylus from user space (Phase 8 milestone 1)
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/draw $U/apps/draw.c
+# desk: the desktop (Phase 8 milestone 2). Its font is the kernel's MINI4x6.
+F=$W/linux-7.3.9/lib/fonts/font_mini_4x6.c
+{ echo "/* Generated from linux-7.3.9 lib/fonts/font_mini_4x6.c (GPL-2.0). */"
+  echo "static const unsigned char font4x6[1536] = {"
+  grep -E '^\s0x[0-9a-fA-F]{2},' $F | sed 's/,.*/,/'
+  echo "};"; } > /tmp/font4x6.h
+[ $(grep -c '^\s*0x' /tmp/font4x6.h) = 1536 ] || { echo "FAIL: font4x6.h"; exit 1; }
+${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -I/tmp $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/desk $U/apps/desk.c
 rm -f $R/bin/*.gdb
 file $R/bin/hello0 $R/bin/hello1
 file $R/bin/hello1 | grep -q " ram" && { echo "FAIL: hello1 would load to RAM"; exit 1; }
 cat > $R/etc/inittab <<'TAB'
 ::sysinit:/bin/mount -t proc proc /proc
 ::sysinit:/bin/mount -t ramfs tmp /tmp
+::sysinit:/bin/mkdir -p /dev/pts
+::sysinit:/bin/mount -t devpts devpts /dev/pts
 ::sysinit:/bin/sh -c 'a=$(cut -d" " -f1 /proc/uptime); seq 1 300; b=$(cut -d" " -f1 /proc/uptime); echo "scroll-bench: 300 lines $a $b" > /tmp/bench'
 ::sysinit:/bin/echo 'Moose Linux (mainline 7.3.9) on the Nintendo DS'
 ::sysinit:/usr/bin/free -k

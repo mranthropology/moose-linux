@@ -108,3 +108,52 @@ DS Lite, build 19:22. `draw` ran with free scribbling and no freeze, then quit w
 - Free memory at boot is 1512 KB, against 1572 KB before milestone 1.
 
 Milestone 1 is done. Next is milestone 2: the desktop core.
+
+## 2026-12-15: Milestone 2, desktop core (`/bin/desk`)
+
+`desk` is one process that owns both screens (`userland/apps/desk.c`, about 950 lines, 49 KB).
+
+**Layout (PDA style):**
+- **Top screen:** the front task, full screen, 8 bpp.
+- **Bottom screen:**
+  - y 0–23: one tab per task (up to 4). Tap a tab to bring its task to the front.
+  - y 24–71: `+TERM` (a new terminal), `INFO`, `CLOSE` (the front task), `QUIT`.
+  - y 72–191: a keyboard with the kernel keyboard's layout. Shift and Ctrl latch, as on the kernel's. Taps act on the press only.
+- **Buttons** keep their console meanings. Key presses are written to the front terminal's pty.
+
+**Terminals:**
+- Each is `/bin/sh -sh` on its own Unix98 pty.
+  - `vfork`, then `setsid`, `TIOCSCTTY` and `exec`.
+  - `TIOCSWINSZ` sets the size to 64×32. The environment has `TERM=vt102`.
+- **Text grid:** each terminal keeps a 64×32 grid (character and colour per cell), so a background terminal keeps updating and a switch redraws it from the grid. This is NugDesk's "the desktop keeps the window picture", as a text grid: 4 KB a terminal.
+- **Escape codes:** CR/LF/BS/TAB, deferred wrap, and CSI `A B C D G d H f J K m` (16 foreground colours; blue is lightened for `ls`).
+- **Scrolling** pans the top screen like fbcon: each new line is one `FBIOPAN_DISPLAY`. At the bottom of the 512-line VRAM it redraws at the top.
+- **Text** goes on with halfword writes only (a 4-pixel glyph row is two halfwords), as the hardware result requires.
+
+**Tasks and shutdown:**
+- **Info:** uptime, free memory and the task list, refreshed every second while in front.
+- **CLOSE and QUIT** hang the terminal up the way a terminal closing does: close the pty master, then send SIGHUP and SIGCONT to the shell's process group. QUIT waits up to 2 s, then sends SIGKILL.
+  - The first version only sent SIGHUP and waited without a limit, and QUIT never returned.
+- **On exit:** fb1 is closed, so the kernel keyboard comes back. `KD_TEXT`, plus a flush of the console's input, since the buttons also typed into it. Fatal signals restore the console too.
+
+**Kernel and init:** `CONFIG_UNIX98_PTYS=y`, and inittab mounts `devpts` on `/dev/pts`.
+
+**Memory:**
+- Free at boot: 1436 KB, against 1508 KB before. `desk` is 49 KB in the ROMfs; ptys add about 20 KB to the kernel.
+- With `desk` and two shells running, Info shows 1180 KB free.
+- The 49 KB is mostly stdio (`snprintf`/`fscanf` for Info). It's a candidate for Nugget's no-stdio rule in milestone 3.
+
+**Boot test:** 24 checks, all passing.
+- `desk-term`: `echo hi` typed into desk's terminal.
+- `desk-switch`: a second terminal shows `two`; its tab back to the first shows `hi` and not `two`.
+- `desk-info`: Info lists `sh 1` and `sh 2` with free memory.
+- `desk-quit`: the console prompt is back and fb1 went back to the keyboard.
+- Screenshot: `out/test/desk-pair.png`.
+
+**Not done yet:**
+- Hardware.
+- App protocol over pipes (milestone 3).
+- Key repeat.
+- Scrollback.
+- Reverse video and background colours.
+- `desk` from init at boot.

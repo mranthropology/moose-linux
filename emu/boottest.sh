@@ -127,6 +127,19 @@ if [ $booted = 0 ]; then
   done
   sleep 6; screen drawsynth
 fi
+# 6. desk (Phase 8 milestone 2): terminals on ptys, task switching, Info
+#    desk's keyboard has the kernel keyboard's layout, so the taps match
+taps() { for xy in "$@"; do tap ${xy%,*} ${xy#*,}; sleep 0.3; done; }
+ECHO_HI="72,108 88,156 128,132 168,108 96,180 128,132 152,108 236,132"
+ECHO_TWO="72,108 88,156 128,132 168,108 96,180 104,108 56,108 168,108 236,132"
+if [ $booted = 0 ]; then
+  taps 80,132 72,108 64,132 160,132 236,132	# d e s k RET
+  sleep 4; taps $ECHO_HI; sleep 2; screen desk1
+  tap 32 48; sleep 3; taps $ECHO_TWO; sleep 2; screen desk2	# +TERM
+  tap 32 12; sleep 2; screen desk3; both deskterm	# tab "sh 1"
+  tap 96 48; sleep 2; screen desk4; both desk	# INFO
+  tap 224 48; sleep 3; screen desk5				# QUIT
+fi
 # 3. Debug channel: kernel messages reach the host without the screen
 grep -vE '^(ALSA lib|Failed to Initialize|Microphone init|DeSmuME [0-9]|/usr/games)' $T/emu.log > $T/kernel.log
 grep -q 'Linux version 7' $T/kernel.log; check debug-log $? "$(grep -c . $T/kernel.log) lines in kernel.log"
@@ -145,6 +158,15 @@ grep -q 'bottom screen handed to draw' $T/kernel.log && grep -q 'bottom screen b
 synth=$(sed -n 's/^draw: \([0-9]*\) touch reports, .*exit by timeout$/\1/p' $T/drawsynth.txt 2>/dev/null)
 [ "${synth:-0}" -ge 100 ] 2>/dev/null
 check draw-synth $? "draw -s -t 3: ${synth:-no} made-up reports, back by itself"
+grep -q 'echo hi$' $T/desk1.txt 2>/dev/null && grep -q '^hi$' $T/desk1.txt
+check desk-term $? "typed 'echo hi' into desk's terminal (a shell on a pty)"
+grep -q '^two$' $T/desk2.txt 2>/dev/null && ! grep -q '^hi$' $T/desk2.txt &&
+  grep -q '^hi$' $T/desk3.txt && ! grep -q '^two$' $T/desk3.txt
+check desk-switch $? "second terminal shows 'two'; its tab back to the first shows 'hi'"
+grep -q 'Moose Linux desk' $T/desk4.txt 2>/dev/null && grep -q 'sh 1' $T/desk4.txt && grep -q 'sh 2' $T/desk4.txt
+check desk-info $? "$(grep 'memory:' $T/desk4.txt 2>/dev/null | sed 's/^ *//')"
+[ "$(grep -c 'bottom screen back to the keyboard' $T/kernel.log)" -ge 3 ] && tail -1 $T/desk5.txt | grep -q '^/ #'
+check desk-quit $? "QUIT: console prompt and keyboard back"
 check draw-handback $? "keyboard redrawn after draw (pixel now $back_px)"
 [ $RESULT = 0 ] && echo "RESULT: PASS" || echo "RESULT: FAIL"
 } | tee $T/result.txt
