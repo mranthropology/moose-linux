@@ -121,6 +121,11 @@ if [ $booted = 0 ]; then
   tap 240 12; sleep 2; screen drawn; both drawn
   back_px=$(px drawn 120 292)
   grep -q 'exit by tap' $T/drawn.txt && draw_ok=0
+  # made-up jittery strokes (diagonal lines) for 3 s: "draw -s -t 3"
+  for xy in 80,132 88,108 48,132 56,108 96,180 184,84 64,132 96,180 184,84 104,108 96,180 56,84 236,132; do
+    tap ${xy%,*} ${xy#*,}; sleep 0.3
+  done
+  sleep 6; screen drawsynth
 fi
 # 3. Debug channel: kernel messages reach the host without the screen
 grep -vE '^(ALSA lib|Failed to Initialize|Microphone init|DeSmuME [0-9]|/usr/games)' $T/emu.log > $T/kernel.log
@@ -137,6 +142,9 @@ check draw-run $? "$(grep '^draw: ' $T/drawn.txt 2>/dev/null | tr '\n' ' ')"
 yellow "$draw_px" && [ "$(echo "$top_px" | awk -F, '{print ($1 > 240 && $2 > 240 && $3 > 240)}')" = 1 ]
 check draw-stylus $? "stroke on the bottom screen: $draw_px; marker on top: $top_px"
 grep -q 'bottom screen handed to draw' $T/kernel.log && grep -q 'bottom screen back to the keyboard' $T/kernel.log && ! yellow "$back_px"
+synth=$(sed -n 's/^draw: \([0-9]*\) touch reports, .*exit by timeout$/\1/p' $T/drawsynth.txt 2>/dev/null)
+[ "${synth:-0}" -ge 100 ] 2>/dev/null
+check draw-synth $? "draw -s -t 3: ${synth:-no} made-up reports, back by itself"
 check draw-handback $? "keyboard redrawn after draw (pixel now $back_px)"
 [ $RESULT = 0 ] && echo "RESULT: PASS" || echo "RESULT: FAIL"
 } | tee $T/result.txt

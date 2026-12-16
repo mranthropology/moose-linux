@@ -82,3 +82,19 @@ Second hardware run with the firmware filter: the same runaway line and freeze. 
 New modes, to narrow it down on hardware:
 - `draw -e`: no graphics, console in text mode. Prints each touch change and button event with its event timestamp, and B or Start quits. If touch plus an evdev reader is enough to hang, any oops prints on the top screen. Checked in DeSmuME: two taps printed as `pen 1 at 60,30` / `pen 0 at 60,30` and so on.
 - `draw -n`: full graphics and touch reading, but nothing is drawn on touch (the heartbeat still runs). This separates drawing from input.
+
+## 2026-12-15: Freeze found: a line-drawing bug in `draw`
+
+**Hardware bisect:** `draw -e` (events only) and `draw -n` (screens and touch, no drawing) both ran fine under touch. Only regular `draw`, which draws on touch, froze.
+
+**Reproduced in DeSmuME with no touch:** three more modes were added. `-l` draws lines only and `-m` moves the marker only. `-s` makes up its own strokes, 60 reports a second, kept inside the screen. Under `-s`, a small scribble was followed by a line to the left edge, and the heartbeat stopped within a second.
+
+**Cause:** `bot_line`'s Bresenham loop updated the error term after the X step, then used the updated value for the Y test. The algorithm needs both tests to use the value from before the step (`e2 = 2 * e`). With that bug, some diagonal lines step past their end point, never meet it, and run on forever off-screen. `bot_dot` drops the off-screen pixels, which leaves the straight "runaway line" to an edge. `draw` stays in the loop, so the heartbeat stops and B isn't read.
+- The kernel and the rest of the system were fine. It looked like a whole-system freeze because `draw` held both screens.
+- The emulator's horizontal drag in the boot test never hit the bug. Real strokes jitter, which makes diagonal segments.
+
+**Correction:** the earlier explanation, garbage ADC readings as the pen lifts, was wrong for this symptom. The firmware filter added for it (agreeing double conversions, a one-frame hold, a two-frame release) stays as a precaution. Libraries for the DS filter pen-lift readings for the same reason. It costs 16 ms of latency, and whether it does anything on Rich's unit is unverified.
+
+**Fix and test:**
+- `e2` computed once per step.
+- New check `draw-synth` runs `draw -s -t 3`, whose made-up jittery strokes include diagonal lines, and expects it to quit on its own after at least 100 reports. It got 115; the old code froze. 20/20 checks pass.

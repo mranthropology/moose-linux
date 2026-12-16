@@ -18,6 +18,9 @@
  * Diagnostic modes, for a freeze seen on hardware:
  *   draw -e   no graphics: print touch and button events on the console
  *   draw -n   take over the screens and read touch, but draw nothing on it
+ *   draw -l   on touch, draw lines on the bottom screen only
+ *   draw -m   on touch, move the top-screen marker only
+ *   draw -s   no touch needed: made-up strokes, 60 reports a second
  *
  * A white block in the top-left corner steps every quarter second while
  * draw is running: if it stops, draw is stuck; if it keeps going but the
@@ -137,17 +140,18 @@ static void bot_line(int x0, int y0, int x1, int y1, unsigned short c)
 {
 	int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
 	int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
-	int e = dx + dy;
+	int e = dx + dy, e2;
 
 	for (;;) {
 		bot_dot(x0, y0, c);
 		if (x0 == x1 && y0 == y1)
 			break;
-		if (2 * e >= dy) {
+		e2 = 2 * e;	/* both tests use the error from before this step */
+		if (e2 >= dy) {
 			e += dy;
 			x0 += sx;
 		}
-		if (2 * e <= dx) {
+		if (e2 <= dx) {
 			e += dx;
 			y0 += sy;
 		}
@@ -296,6 +300,53 @@ static int events_only(int touch, int keys)
 	}
 }
 
+#define DO_LINES	1
+#define DO_MARK		2
+
+/* what one touch report does on screen; returns 1 if it starts a stroke */
+static int report(int x, int y, int pen, int mode)
+{
+	static int was, lx, ly, mx = -10, my = -10;
+	int started = 0;
+
+	if (pen && (mode & DO_LINES)) {
+		if (was) {
+			bot_line(lx, ly, x, y, C_PEN);
+		} else {
+			bot_dot(x, y, C_PEN);
+			started = 1;
+		}
+	}
+	if (pen && (mode & DO_MARK)) {
+		top_marker(mx, my, 0);
+		top_marker(x, y, 1);
+		mx = x;
+		my = y;
+	}
+	if (pen) {
+		lx = x;
+		ly = y;
+	}
+	was = pen;
+	return started;
+}
+
+/* draw -s: a made-up stroke point for report number n */
+static void synth(int n, int *x, int *y, int *pen)
+{
+	static unsigned int seed = 12345;
+	static int cx = 128, cy = 96;
+
+	seed = seed * 1103515245 + 12345;
+	*pen = n % 40 < 34;			/* 34 frames down, 6 up */
+	cx += (int)(seed >> 16) % 9 - 4;
+	cy += (int)(seed >> 24) % 7 - 3;
+	cx = cx < 8 ? 8 : cx > 210 ? 210 : cx;
+	cy = cy < 40 ? 40 : cy > 184 ? 184 : cy;
+	*x = cx;
+	*y = cy;
+}
+
 int main(int argc, char **argv)
 {
 	struct fb_var_screeninfo var0, var1;
@@ -305,19 +356,25 @@ int main(int argc, char **argv)
 	int fb0, fb1, secs = 0, reports = 0, strokes = 0, jumps = 0, beat = 0;
 	int next_beat, i;
 	FILE *log;
-	int x = 0, y = 0, pen = 0, was = 0, lx = 0, ly = 0, mx = -10, my = -10;
+	int x = 0, y = 0, pen = 0, was = 0, lx = 0, ly = 0;
 	const char *how = "timeout", *bw;
 	unsigned short seen;
 	size_t top_len;
 	time_t end;
 
-	int nodraw = 0;
+	int mode = DO_LINES | DO_MARK, fake = 0;
 
 	for (i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-t") && i + 1 < argc)
 			secs = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "-n"))
-			nodraw = 1;
+			mode = 0;
+		else if (!strcmp(argv[i], "-l"))
+			mode = DO_LINES;
+		else if (!strcmp(argv[i], "-m"))
+			mode = DO_MARK;
+		else if (!strcmp(argv[i], "-s"))
+			fake = 1;
 		else if (!strcmp(argv[i], "-e"))
 			return events_only(find_input("nds-arm7"),
 					   find_input("nds-keypad"));
@@ -348,6 +405,8 @@ int main(int argc, char **argv)
 	bw = byte_writes(&seen);
 
 	memset(ring, 0, sizeof(ring));
+	if (fake && !secs)
+		secs = 20;
 	end = time(NULL) + secs;
 	next_beat = now_ms();
 	while (!secs || time(NULL) < end) {
@@ -357,8 +416,19 @@ int main(int argc, char **argv)
 			heartbeat(beat++);
 			next_beat += 250;
 		}
-		if (poll(pfd, pfd[1].fd < 0 ? 1 : 2, 50) <= 0)
+		if (fake) {
+			/* keypad only; a made-up report every frame */
+			if (pfd[1].fd >= 0 && poll(pfd + 1, 1, 16) > 0) {
+				pfd[0].revents = 0;
+			} else {
+				synth(reports, &x, &y, &pen);
+				reports++;
+				strokes += report(x, y, pen, mode);
+				continue;
+			}
+		} else if (poll(pfd, pfd[1].fd < 0 ? 1 : 2, 50) <= 0) {
 			continue;
+		}
 		if (pfd[1].fd >= 0 && (pfd[1].revents & POLLIN)) {
 			n = read(pfd[1].fd, ev, sizeof(ev));
 			for (i = 0; i < n / (int)sizeof(ev[0]); i++)
@@ -369,7 +439,7 @@ int main(int argc, char **argv)
 					goto done;
 				}
 		}
-		if (!(pfd[0].revents & POLLIN))
+		if (fake || !(pfd[0].revents & POLLIN))
 			continue;
 		n = read(pfd[0].fd, ev, sizeof(ev));
 		for (i = 0; i < n / (int)sizeof(ev[0]); i++) {
@@ -392,17 +462,8 @@ int main(int argc, char **argv)
 				how = "tap";
 				goto done;
 			}
-			if (pen && !nodraw) {
-				if (was) {
-					bot_line(lx, ly, x, y, C_PEN);
-				} else {
-					bot_dot(x, y, C_PEN);
-					strokes++;
-				}
-				top_marker(mx, my, 0);
-				top_marker(x, y, 1);
-				mx = x;
-				my = y;
+			strokes += report(x, y, pen, mode);
+			if (pen) {
 				lx = x;
 				ly = y;
 			}
