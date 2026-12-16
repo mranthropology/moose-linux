@@ -237,8 +237,10 @@ static void arm9_request(uint32_t w)
 	case NDS_REQ_RTC_GET:
 		rtc_report();
 		break;
-	case NDS_REQ_WIFI_BUF:
+	case NDS_REQ_WIFI_BUF:		/* every WiFi request goes to wifi.c */
 	case NDS_REQ_WIFI_SCAN:
+	case NDS_REQ_WIFI_JOIN:
+	case NDS_REQ_WIFI_LEAVE:
 		wifi_request(w);
 		break;
 	case NDS_REQ_POWEROFF:

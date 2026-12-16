@@ -152,8 +152,14 @@ if [ $booted = 0 ]; then
   for xy in 136,156 72,108 104,108 96,180 136,108 184,108 236,132; do	# net up RET
     tap ${xy%,*} ${xy#*,}; sleep 0.3
   done
-  sleep 4; screen net
-  grep -q "join: no network named moose in range" $T/net.txt && join_ok=0
+  sleep 4
+  # leave always goes to the ARM7 (join's request path): it must answer
+  for xy in 56,108 152,108 96,132 152,108 96,180 176,132 72,108 48,132 104,156 72,108 236,132; do	# wifi leave RET
+    tap ${xy%,*} ${xy#*,}; sleep 0.3
+  done
+  sleep 3; screen net
+  grep -q "join: no network named moose in range" $T/net.txt &&
+    grep -q "^left$" $T/net.txt && join_ok=0
   grep -q "net: not connected" $T/net.txt && net_ok=0
 fi
 # 5. Desktop groundwork (Phase 8 milestone 1): /bin/draw maps both screens,
@@ -225,7 +231,7 @@ grep -q 'MPU region 3: BG VRAM' $T/kernel.log && grep -q 'fb1: 256x192, 16 bpp' 
 [ $wifi_ok = 0 ]
 check wifi-scan $? "$(grep -E "networks?$|radio:|scan:" $T/wifi.txt 2>/dev/null | tail -1)"
 [ $join_ok = 0 ]
-check wifi-join $? "$(grep -E "join:|moose" $T/net.txt 2>/dev/null | tail -1)"
+check wifi-join $? "$(grep -E "join:|moose" $T/net.txt 2>/dev/null | tail -1); leave: $(grep -E "^left$|leave:" $T/net.txt 2>/dev/null | tail -1)"
 [ $net_ok = 0 ]
 check net-card $? "net from /opt/bin on the card: $(grep -E "^net:" $T/net.txt 2>/dev/null | tail -1)"
 check draw-run $? "$(grep '^draw: ' $T/drawn.txt 2>/dev/null | tr '\n' ' ')"
