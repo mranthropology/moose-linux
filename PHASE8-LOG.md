@@ -293,3 +293,7 @@ Rich asked for button typing on the on-screen keyboard. It's in both keyboards: 
   - `keypad`: the emulator's A shows the highlight, green on `g`.
   - `dpad-console`: `padtest` at the console types `df` and runs it.
   - `dpad-desk`: desk's script does the same in a terminal.
+
+## 2026-12-16: D-pad typing confirmed on hardware
+
+Rich's DS Lite, build c36cd26: typing with the D-pad and A works. Worm still plays with the D-pad.
