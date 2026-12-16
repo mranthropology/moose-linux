@@ -1,21 +1,33 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * desk: the Moose Linux desktop, PDA style (Phase 8 milestone 2).
+ * desk: the Moose Linux desktop, PDA style (Phase 8 milestones 2 and 3).
  *
  * One process owns both screens:
  *   top     the front task, full screen (8 bpp, /dev/fb0)
  *   bottom  task tabs, launcher buttons and a keyboard (16 bpp, /dev/fb1;
  *           holding it open makes the kernel's keyboard step aside)
  *
- * Tasks are terminals (a shell on its own pty, drawn from a 64x32 text grid
- * the terminal keeps, so switching back redraws it) and Info (memory and
- * tasks). Terminals scroll by panning the top screen in hardware.
+ * Tasks are terminals and apps.
+ *   terminal  a shell on its own pty, drawn from a 64x32 text grid the
+ *             terminal keeps, so switching back redraws it. Terminals use
+ *             the left half of the 512x512 top-screen bitmap and scroll by
+ *             panning it in hardware.
+ *   app       a separate program speaking desk's protocol (../sdk/desk.h):
+ *             batched drawing commands in, events out, over two pipes. Its
+ *             picture lives in the right half of the bitmap (two slots of
+ *             256x192), so bringing it to the front is one pan and the app
+ *             never redraws for a switch.
  *
  * Bottom screen:
  *   y   0-23   tabs, one per task: tap to bring it to the front
- *   y  24-71   +TERM (new terminal), INFO, CLOSE (front task), QUIT
+ *   y  24-71   launcher: +TERM, SYSMON, WORM, CLOSE (front task), QUIT
  *   y  72-191  keyboard, the same layout as the kernel's; Shift and Ctrl
- *              latch for the next key
+ *              latch for the next key. An app can ask for a touch pad here
+ *              instead.
+ *
+ * desk -s FILE runs a script of input (tap, press, type, enter, wait, log,
+ * state, quit) for tests, like NugDesk's NUGDESK_SCRIPT. Started as
+ * desktest, it runs /etc/desk.test.
  * Buttons: A Enter, B Backspace, Select Tab, Start Esc, D-pad arrows,
  * L Shift, R Ctrl, X space, Y '/'.
  *
@@ -40,6 +52,7 @@
 #include <unistd.h>
 
 #include "font4x6.h"
+#include "../sdk/desk.h"
 
 #define W		256
 #define H		192
@@ -47,6 +60,7 @@
 #define COLS		64
 #define ROWS		32
 #define MAX_TASKS	4
+#define APP_SLOTS	2		/* app pictures in the right half of VRAM */
 
 /* top screen palette: 0-15 VGA-style text colours */
 #define C_BLACK		0
@@ -73,15 +87,27 @@ static int base;				/* top screen pan, in pixel rows */
 
 /* ---- tasks ---- */
 
-enum { T_FREE, T_TERM, T_INFO };
+enum { T_FREE, T_TERM, T_APP };
 
 struct task {
 	int kind;
-	int pid, fd;			/* terminal: shell and pty master */
+	int pid, fd;			/* terminal: pty master; app: drawing pipe */
 	char name[12];
-	unsigned char ch[ROWS][COLS], fg[ROWS][COLS];
-	int cx, cy, color;
-	int esc, par[4], npar;		/* escape sequence parser */
+	union {
+		struct {		/* terminal */
+			unsigned char ch[ROWS][COLS], fg[ROWS][COLS];
+			int cx, cy, color;
+			int esc, par[4], npar;	/* escape sequence parser */
+		};
+		struct {		/* app */
+			int ev;		/* events pipe to the app */
+			int slot;	/* picture at x 256, y slot * H */
+			int input;	/* DK_KEYBOARD or DK_PAD */
+			unsigned int kill_at;	/* ms: SIGKILL if still running */
+			int have;
+			unsigned char buf[16 + DK_BLIT_MAX];
+		};
+	};
 };
 
 static struct task tasks[MAX_TASKS];
@@ -104,13 +130,15 @@ static void top_glyph(int col, int y, int c, int fg, int bg)
 	}
 }
 
+/* the left half only: the right half holds app pictures */
 static void top_clear_rows(int y, int n)
 {
 	volatile unsigned int *p = (volatile unsigned int *)(top + y * 256);
-	int i;
+	int i, r;
 
-	for (i = 0; i < n * 128; i++)		/* 128 words a row (512 B) */
-		p[i] = 0;
+	for (r = 0; r < n; r++, p += 128)	/* 128 words a row (512 B) */
+		for (i = 0; i < 64; i++)
+			p[i] = 0;
 }
 
 static void top_text(int col, int row, const char *s, int fg)
@@ -119,14 +147,15 @@ static void top_text(int col, int row, const char *s, int fg)
 		top_glyph(col, base + row * 6, (unsigned char)*s, fg, C_BLACK);
 }
 
-static void pan(int y)
+static void pan(int x, int y)
 {
 	struct fb_var_screeninfo var;
 
-	base = y;
+	if (!x)
+		base = y;
 	if (ioctl(fb0, FBIOGET_VSCREENINFO, &var))
 		return;
-	var.xoffset = 0;
+	var.xoffset = x;
 	var.yoffset = y;
 	ioctl(fb0, FBIOPAN_DISPLAY, &var);
 }
@@ -263,7 +292,7 @@ static void term_redraw(struct task *t)
 {
 	int r, c;
 
-	pan(0);
+	pan(0, 0);
 	for (r = 0; r < ROWS; r++)
 		for (c = 0; c < COLS; c++)
 			term_draw_cell(t, c, r);
@@ -307,7 +336,7 @@ static void term_scroll(struct task *t)
 		term_redraw(t);			/* back to the top of VRAM */
 	} else {
 		top_clear_rows(base + H, 6);	/* the line coming into view */
-		pan(base + 6);
+		pan(0, base + 6);
 	}
 }
 
@@ -423,62 +452,217 @@ static void term_put(struct task *t, unsigned char c)
 /* ---- tasks ---- */
 
 static void draw_tabs(void);
+static void draw_input(void);
 
-static void draw_info(void)
+static unsigned int now_ms(void)
 {
-	char line[64];
-	long total = 0, avail = 0, freek = 0;
-	FILE *f;
-	int up = 0, i, row = 4;
+	struct timespec t;
 
-	top_clear_rows(base, H);
-	top_text(1, 1, "Moose Linux desk", C_WHITE);
-	f = fopen("/proc/uptime", "r");
-	if (f) {
-		if (fscanf(f, "%d", &up) != 1)
-			up = 0;
-		fclose(f);
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+static void cloexec(int fd)
+{
+	fcntl(fd, F_SETFD, FD_CLOEXEC);
+}
+
+/* ---- apps: drawing into an app's picture ---- */
+
+/* byte offset of an app's pixel in the top-screen bitmap */
+#define APP_OFF(t, x, y)	(((t)->slot * H + (y)) * 512 + 256 + (x))
+
+static void put_px(int off, int c)
+{
+	volatile unsigned short *p = top + (off >> 1);
+
+	*p = off & 1 ? (*p & 0x00ff) | c << 8 : (*p & 0xff00) | c;
+}
+
+static void row_fill(int off, int w, int c)
+{
+	volatile unsigned short *p;
+
+	if (w > 0 && (off & 1)) {
+		put_px(off++, c);
+		w--;
 	}
-	f = fopen("/proc/meminfo", "r");
-	if (f) {
-		while (fgets(line, sizeof(line), f)) {
-			sscanf(line, "MemTotal: %ld", &total);
-			sscanf(line, "MemFree: %ld", &freek);
-			sscanf(line, "MemAvailable: %ld", &avail);
-		}
-		fclose(f);
-	}
-	snprintf(line, sizeof(line), "up %d:%02d", up / 60, up % 60);
-	top_text(1, 3, line, C_GREY);
-	snprintf(line, sizeof(line), "memory: %ld KB free of %ld KB", freek, total);
-	top_text(1, 4, line, C_GREY);
-	top_text(1, 6, "tasks:", C_YELLOW);
-	for (i = 0; i < MAX_TASKS; i++) {
-		if (tasks[i].kind == T_FREE)
-			continue;
-		if (tasks[i].kind == T_TERM)
-			snprintf(line, sizeof(line), "%-6s shell, pid %d",
-				 tasks[i].name, tasks[i].pid);
-		else
-			snprintf(line, sizeof(line), "%-6s this page",
-				 tasks[i].name);
-		top_text(3, 3 + row++, line, C_GREY);
+	for (p = top + (off >> 1); w >= 2; w -= 2, off += 2)
+		*p++ = c | c << 8;
+	if (w > 0)
+		put_px(off, c);
+}
+
+static int clip(int *x, int *y, int *w, int *h)
+{
+	if (*x >= W || *y >= H)
+		return 0;
+	if (*x + *w > W)
+		*w = W - *x;
+	if (*y + *h > H)
+		*h = H - *y;
+	return *w > 0 && *h > 0;
+}
+
+static void app_fill(struct task *t, int x, int y, int w, int h, int c)
+{
+	if (!clip(&x, &y, &w, &h))
+		return;
+	for (; h > 0; h--, y++)
+		row_fill(APP_OFF(t, x, y), w, c);
+}
+
+static void app_text(struct task *t, int x, int y, int fg, int bg,
+		     const unsigned char *s, int n)
+{
+	int r, i;
+
+	for (; n > 0 && x + 4 <= W; n--, s++, x += 4) {
+		const unsigned char *g = font4x6 + *s * 6;
+
+		for (r = 0; r < 6 && y + r < H; r++)
+			for (i = 0; i < 4; i++)
+				put_px(APP_OFF(t, x + i, y + r),
+				       g[r] & (0x80 >> i) ? fg : bg);
 	}
 }
 
+static void app_blit(struct task *t, int x, int y, int w, int h,
+		     const unsigned char *px)
+{
+	int r, i;
+
+	for (r = 0; r < h && y + r < H; r++)
+		for (i = 0; i < w; i++)
+			if (x + i < W)
+				put_px(APP_OFF(t, x + i, y + r), px[r * w + i]);
+}
+
+static int u16(const unsigned char *p)
+{
+	return p[0] | p[1] << 8;
+}
+
+static void app_event(struct task *t, int type, int down, int code, int x, int y)
+{
+	struct dk_event e = { type, down, code, x, y };
+
+	if (t->kind == T_APP && t->ev >= 0)
+		write(t->ev, &e, sizeof(e));	/* non-blocking: dropped if full */
+}
+
+static void kill_app(struct task *t)
+{
+	kill(-t->pid, SIGKILL);
+	kill(t->pid, SIGKILL);
+}
+
+/* apply every complete command in the app's buffer; return 0 on nonsense */
+static int app_commands(struct task *t)
+{
+	int at = 0;
+
+	for (;;) {
+		unsigned char *p = t->buf + at;
+		int left = t->have - at, need;
+
+		if (left < 2)
+			break;
+		switch (p[0]) {
+		case DK_OP_FILL:  need = 10; break;
+		case DK_OP_TEXT:  need = left < 8 ? 8 : 8 + p[7]; break;
+		case DK_OP_TITLE: need = 2 + p[1]; break;
+		case DK_OP_INPUT: need = 2; break;
+		case DK_OP_BLIT:
+			if (left < 9)
+				return 1;
+			if (u16(p + 5) * u16(p + 7) > DK_BLIT_MAX)
+				return 0;
+			need = 9 + u16(p + 5) * u16(p + 7);
+			break;
+		default:
+			return 0;
+		}
+		if (left < need)
+			break;
+		switch (p[0]) {
+		case DK_OP_FILL:
+			app_fill(t, u16(p + 1), u16(p + 3), u16(p + 5), u16(p + 7), p[9]);
+			break;
+		case DK_OP_TEXT:
+			app_text(t, u16(p + 1), u16(p + 3), p[5], p[6], p + 8, p[7]);
+			break;
+		case DK_OP_BLIT:
+			app_blit(t, u16(p + 1), u16(p + 3), u16(p + 5), u16(p + 7), p + 9);
+			break;
+		case DK_OP_TITLE: {
+			int n = p[1] < 7 ? p[1] : 7;
+
+			memcpy(t->name, p + 2, n);
+			t->name[n] = 0;
+			draw_tabs();
+			break;
+		}
+		case DK_OP_INPUT:
+			t->input = p[1] == DK_PAD ? DK_PAD : DK_KEYBOARD;
+			if (t == &tasks[front])
+				draw_input();
+			break;
+		}
+		at += need;
+	}
+	memmove(t->buf, t->buf + at, t->have - at);
+	t->have -= at;
+	return 1;
+}
+
+static void app_read(struct task *t)
+{
+	int n = read(t->fd, t->buf + t->have, sizeof(t->buf) - t->have);
+
+	if (n < 0)
+		return;
+	if (n == 0) {			/* the app closed its end: it is ending */
+		close(t->fd);
+		t->fd = -1;
+		return;
+	}
+	t->have += n;
+	if (!app_commands(t)) {
+		static const char msg[] = "desk: an app broke the protocol\n";
+
+		write(2, msg, sizeof(msg) - 1);
+		t->have = 0;
+		kill_app(t);		/* reaped in the loop */
+	}
+}
+
+/* ---- tasks ---- */
+
 static void show_front(void)
 {
-	pan(0);
 	if (front < 0) {
+		pan(0, 0);
 		top_clear_rows(0, H);
 		top_text(1, 1, "No tasks. Tap +TERM for a shell.", C_GREY);
 	} else if (tasks[front].kind == T_TERM) {
 		term_redraw(&tasks[front]);
 		term_cursor(&tasks[front], 1);
 	} else {
-		draw_info();
+		pan(256, tasks[front].slot * H);
 	}
 	draw_tabs();
+	draw_input();
+}
+
+static void set_front(int i)
+{
+	if (front >= 0 && front != i)
+		app_event(&tasks[front], DK_EV_SHOW, 0, 0, 0, 0);
+	front = i;
+	if (i >= 0)
+		app_event(&tasks[i], DK_EV_SHOW, 1, 0, 0, 0);
+	show_front();
 }
 
 static int free_slot(void)
@@ -534,6 +718,7 @@ static void start_term(void)
 		return;
 	}
 	fcntl(fd, F_SETFL, O_NONBLOCK);
+	cloexec(fd);
 	t = &tasks[i];
 	memset(t, 0, sizeof(*t));
 	t->kind = T_TERM;
@@ -543,29 +728,68 @@ static void start_term(void)
 	memset(t->ch, ' ', sizeof(t->ch));
 	memset(t->fg, C_GREY, sizeof(t->fg));
 	snprintf(t->name, sizeof(t->name), "sh %d", ++term_count % 100);
-	front = i;
-	show_front();
+	set_front(i);
 }
 
-static void start_info(void)
+static void start_app(const char *path)
 {
-	int i;
+	int i = free_slot(), ev[2], dr[2], used[APP_SLOTS] = { 0 }, slot, pid;
+	const char *name = strrchr(path, '/') + 1;
+	struct task *t;
 
-	for (i = 0; i < MAX_TASKS; i++)
-		if (tasks[i].kind == T_INFO) {
-			front = i;
-			show_front();
-			return;
-		}
-	i = free_slot();
 	if (i < 0)
 		return;
-	memset(&tasks[i], 0, sizeof(tasks[i]));
-	tasks[i].kind = T_INFO;
-	tasks[i].fd = -1;
-	strcpy(tasks[i].name, "info");
-	front = i;
-	show_front();
+	for (slot = 0; slot < MAX_TASKS; slot++)
+		if (tasks[slot].kind == T_APP)
+			used[tasks[slot].slot] = 1;
+	for (slot = 0; slot < APP_SLOTS && used[slot]; slot++)
+		;
+	if (slot == APP_SLOTS)
+		return;			/* no room for a third app picture */
+	if (pipe(ev))
+		return;
+	if (pipe(dr)) {
+		close(ev[0]);
+		close(ev[1]);
+		return;
+	}
+	cloexec(ev[0]);
+	cloexec(ev[1]);
+	cloexec(dr[0]);
+	cloexec(dr[1]);
+	pid = vfork();
+	if (pid == 0) {
+		/* move the app's ends clear of 3 and 4 first: they may be 3 or 4 */
+		int e = fcntl(ev[0], F_DUPFD, 10), d = fcntl(dr[1], F_DUPFD, 10);
+
+		dup2(e, DK_EVENTS_FD);
+		dup2(d, DK_DRAW_FD);
+		close(e);
+		close(d);
+		setsid();
+		execl(path, name, (char *)NULL);
+		_exit(127);
+	}
+	close(ev[0]);
+	close(dr[1]);
+	if (pid < 0) {
+		close(ev[1]);
+		close(dr[0]);
+		return;
+	}
+	fcntl(ev[1], F_SETFL, O_NONBLOCK);
+	fcntl(dr[0], F_SETFL, O_NONBLOCK);
+	t = &tasks[i];
+	memset(t, 0, sizeof(*t));
+	t->kind = T_APP;
+	t->pid = pid;
+	t->fd = dr[0];
+	t->ev = ev[1];
+	t->slot = slot;
+	t->input = DK_KEYBOARD;
+	strncpy(t->name, name, 7);
+	app_fill(t, 0, 0, W, H, C_BLACK);
+	set_front(i);
 }
 
 /* like a terminal window closing: hang up the pty, then SIGHUP */
@@ -579,28 +803,36 @@ static void hang_up(struct task *t)
 	kill(-t->pid, SIGCONT);
 }
 
-static void task_gone(int i)
+/* ask: an app gets DK_EV_QUIT and 2 s to exit; a shell is hung up */
+static void end_task(struct task *t)
 {
-	if (tasks[i].kind == T_TERM && tasks[i].fd >= 0)
-		close(tasks[i].fd);
-	tasks[i].kind = T_FREE;
-	if (front == i) {
-		front = -1;
-		for (i = 0; i < MAX_TASKS; i++)
-			if (tasks[i].kind != T_FREE)
-				front = i;
+	if (t->kind == T_TERM) {
+		hang_up(t);
+	} else if (t->kind == T_APP && !t->kill_at) {
+		app_event(t, DK_EV_QUIT, 0, 0, 0, 0);
+		t->kill_at = (now_ms() + 2000) | 1;
 	}
-	show_front();
 }
 
-static void close_front(void)
+static void task_gone(int i)
 {
-	if (front < 0)
+	struct task *t = &tasks[i];
+	int j, next = -1;
+
+	if (t->fd >= 0)
+		close(t->fd);
+	if (t->kind == T_APP && t->ev >= 0)
+		close(t->ev);
+	t->kind = T_FREE;
+	if (front != i) {
+		draw_tabs();
 		return;
-	if (tasks[front].kind == T_TERM)
-		hang_up(&tasks[front]);		/* reaped in the loop */
-	else
-		task_gone(front);
+	}
+	for (j = 0; j < MAX_TASKS; j++)
+		if (tasks[j].kind != T_FREE)
+			next = j;
+	front = -1;
+	set_front(next);
 }
 
 static void reap(void)
@@ -609,19 +841,22 @@ static void reap(void)
 
 	while ((pid = waitpid(-1, &st, WNOHANG)) > 0)
 		for (i = 0; i < MAX_TASKS; i++)
-			if (tasks[i].kind == T_TERM && tasks[i].pid == pid)
+			if (tasks[i].kind != T_FREE && tasks[i].pid == pid)
 				task_gone(i);
 }
 
-/* ---- bottom screen: tabs and launcher ---- */
+/* ---- bottom screen: tabs, launcher, keyboard or pad ---- */
 
 #define TAB_W	64
 #define TAB_H	24
 #define LAUNCH_Y	24
 #define LAUNCH_H	48
-#define LAUNCH_W	64
+#define LAUNCHERS	5
+#define B_PAD		RGB(5, 6, 8)
 
-static const char *const buttons[] = { "+TERM", "INFO", "CLOSE", "QUIT" };
+static const char *const launch[LAUNCHERS] = {
+	"+TERM", "SYSMON", "WORM", "CLOSE", "QUIT"
+};
 
 static void draw_tabs(void)
 {
@@ -636,22 +871,55 @@ static void draw_tabs(void)
 	}
 }
 
+static int pad_shown = -1;
+
+static void draw_input(void)
+{
+	int pad = front >= 0 && tasks[front].kind == T_APP &&
+		  tasks[front].input == DK_PAD;
+
+	if (pad == pad_shown)
+		return;
+	pad_shown = pad;
+	if (pad) {
+		bot_fill(0, KB_Y, W, H - KB_Y, B_EDGE);
+		bot_fill(1, KB_Y + 1, W - 2, H - KB_Y - 2, B_PAD);
+		bot_text(W / 2 - 36, KB_Y + 54, "touch pad", B_DIM);
+	} else {
+		draw_keyboard();
+	}
+}
+
 static void draw_bottom(void)
 {
 	int i;
 
 	bot_fill(0, 0, W, H, B_BG);
 	draw_tabs();
-	for (i = 0; i < 4; i++)
-		bot_button(i * LAUNCH_W, LAUNCH_Y, LAUNCH_W, LAUNCH_H, buttons[i],
-			   i == 3 ? B_QUIT : B_KEY);
-	draw_keyboard();
+	for (i = 0; i < LAUNCHERS; i++)
+		bot_button(i * W / LAUNCHERS, LAUNCH_Y,
+			   (i + 1) * W / LAUNCHERS - i * W / LAUNCHERS, LAUNCH_H,
+			   launch[i], i == LAUNCHERS - 1 ? B_QUIT : B_KEY);
+	pad_shown = -1;
+	draw_input();
 }
 
 /* ---- input ---- */
 
+static struct task *front_app(void)
+{
+	return front >= 0 && tasks[front].kind == T_APP ? &tasks[front] : NULL;
+}
+
 static void send(const char *s, int n)
 {
+	struct task *a = front_app();
+
+	if (a) {			/* an app gets characters as key events */
+		for (; n > 0; n--, s++)
+			app_event(a, DK_EV_KEY, 1, (unsigned char)*s, 0, 0);
+		return;
+	}
 	if (front >= 0 && tasks[front].kind == T_TERM)
 		while (n > 0) {
 			int w = write(tasks[front].fd, s, n);
@@ -666,10 +934,16 @@ static void send(const char *s, int n)
 static void send_key(const struct key *k)
 {
 	const char *s = shift ? k->hi : k->lo;
+	struct task *a = front_app();
 	char c;
 
 	if (k->kind == K_SEQ) {
-		send(k->hi, strlen(k->hi));
+		if (a && k->hi[0] == 0x1b && k->hi[1] == '[')	/* arrows */
+			app_event(a, DK_EV_KEY, 1, k->hi[2] == 'A' ? DK_K_UP :
+				  k->hi[2] == 'B' ? DK_K_DOWN :
+				  k->hi[2] == 'C' ? DK_K_RIGHT : DK_K_LEFT, 0, 0);
+		else
+			send(k->hi, strlen(k->hi));
 	} else {
 		c = *s;
 		if (ctrl)
@@ -680,12 +954,32 @@ static void send_key(const struct key *k)
 
 static int quit;
 
+static void launcher(int i)
+{
+	switch (i) {
+	case 0: start_term(); break;
+	case 1: start_app("/bin/sysmon"); break;
+	case 2: start_app("/bin/worm"); break;
+	case 3: if (front >= 0) end_task(&tasks[front]); break;
+	case 4: quit = 1; break;
+	}
+}
+
 static void touch(int pen, int x, int y)
 {
-	static int was;
+	static int was, on_pad;
+	struct task *a = front_app();
 	const struct key *k;
 	int was_shift = shift, was_ctrl = ctrl;
 
+	/* the pad gets the whole stroke: press, moves and release */
+	if (a && a->input == DK_PAD && (on_pad || (pen && !was && y >= KB_Y))) {
+		on_pad = pen;
+		was = pen;
+		app_event(a, DK_EV_TOUCH, pen, 0, x, clampi(y - KB_Y, 0, DK_PAD_H - 1));
+		return;
+	}
+	on_pad = 0;
 	if (!pen) {
 		was = 0;
 		if (held) {
@@ -701,21 +995,16 @@ static void touch(int pen, int x, int y)
 	if (y < TAB_H) {
 		int i = x / TAB_W;
 
-		if (i < MAX_TASKS && tasks[i].kind != T_FREE && i != front) {
-			front = i;
-			show_front();
-		}
+		if (i < MAX_TASKS && tasks[i].kind != T_FREE && i != front)
+			set_front(i);
 		return;
 	}
 	if (y < LAUNCH_Y + LAUNCH_H) {
-		switch (x / LAUNCH_W) {
-		case 0: start_term(); break;
-		case 1: start_info(); break;
-		case 2: close_front(); break;
-		case 3: quit = 1; break;
-		}
+		launcher(x * LAUNCHERS / W);
 		return;
 	}
+	if (pad_shown)
+		return;
 	k = key_at(x, y);
 	if (!k)
 		return;
@@ -734,18 +1023,32 @@ static void touch(int pen, int x, int y)
 		draw_key(k);
 }
 
-static void button(int code)
+/* hardware buttons: raw presses and releases for apps; bytes for shells */
+static void button(int code, int value)
 {
-	static const struct { int code; const char *s; } map[] = {
-		{ KEY_ENTER, "\r" }, { KEY_BACKSPACE, "\x7f" },
-		{ KEY_TAB, "\t" }, { KEY_ESC, "\x1b" },
-		{ KEY_UP, "\x1b[A" }, { KEY_DOWN, "\x1b[B" },
-		{ KEY_RIGHT, "\x1b[C" }, { KEY_LEFT, "\x1b[D" },
-		{ KEY_SPACE, " " }, { KEY_SLASH, "/" },
+	static const struct { int code, app; const char *s; } map[] = {
+		{ KEY_ENTER, DK_K_A, "\r" }, { KEY_BACKSPACE, DK_K_B, "\x7f" },
+		{ KEY_SPACE, DK_K_X, " " }, { KEY_SLASH, DK_K_Y, "/" },
+		{ KEY_LEFTSHIFT, DK_K_L, NULL }, { KEY_LEFTCTRL, DK_K_R, NULL },
+		{ KEY_ESC, DK_K_START, "\x1b" }, { KEY_TAB, DK_K_SELECT, "\t" },
+		{ KEY_UP, DK_K_UP, "\x1b[A" }, { KEY_DOWN, DK_K_DOWN, "\x1b[B" },
+		{ KEY_RIGHT, DK_K_RIGHT, "\x1b[C" }, { KEY_LEFT, DK_K_LEFT, "\x1b[D" },
 	};
+	struct task *a = front_app();
 	unsigned int i;
 
-	if (code == KEY_LEFTSHIFT || code == KEY_LEFTCTRL) {
+	for (i = 0; i < sizeof(map) / sizeof(map[0]); i++)
+		if (map[i].code == code)
+			break;
+	if (i == sizeof(map) / sizeof(map[0]) || value == 2)
+		return;				/* unknown, or auto-repeat */
+	if (a) {
+		app_event(a, DK_EV_KEY, value, map[i].app, 0, 0);
+		return;
+	}
+	if (!value)
+		return;
+	if (!map[i].s) {			/* L and R latch Shift and Ctrl */
 		if (code == KEY_LEFTSHIFT)
 			shift = !shift;
 		else
@@ -753,9 +1056,89 @@ static void button(int code)
 		draw_keyboard();
 		return;
 	}
-	for (i = 0; i < sizeof(map) / sizeof(map[0]); i++)
-		if (map[i].code == code)
-			send(map[i].s, strlen(map[i].s));
+	send(map[i].s, strlen(map[i].s));
+}
+
+/* ---- script mode (desk -s FILE), for tests ---- */
+
+static char script[2048];
+static char *script_at;
+static unsigned int script_next;
+
+static void kmsg(const char *a, const char *b)
+{
+	static int fd = -2;
+	char line[96];
+
+	if (fd == -2) {
+		fd = open("/dev/kmsg", O_WRONLY);
+		if (fd >= 0)
+			cloexec(fd);
+	}
+	snprintf(line, sizeof(line), "desk: %s%s\n", a, b);
+	if (fd >= 0)
+		write(fd, line, strlen(line));
+}
+
+static void log_state(void)
+{
+	char s[64] = "front=";
+	int i;
+
+	strcat(s, front >= 0 ? tasks[front].name : "-");
+	strcat(s, " tasks=");
+	for (i = 0; i < MAX_TASKS; i++)
+		if (tasks[i].kind != T_FREE) {
+			strcat(s, tasks[i].name);
+			strcat(s, ",");
+		}
+	kmsg(s, "");
+}
+
+/* run lines until a wait; returns ms until the next line is due */
+static void run_script(void)
+{
+	static const struct { const char *name; int code; } names[] = {
+		{ "a", KEY_ENTER }, { "b", KEY_BACKSPACE }, { "x", KEY_SPACE },
+		{ "y", KEY_SLASH }, { "l", KEY_LEFTSHIFT }, { "r", KEY_LEFTCTRL },
+		{ "start", KEY_ESC }, { "select", KEY_TAB }, { "up", KEY_UP },
+		{ "down", KEY_DOWN }, { "left", KEY_LEFT }, { "right", KEY_RIGHT },
+	};
+
+	while (script_at && *script_at && (int)(now_ms() - script_next) >= 0) {
+		char *line = script_at, *end = strchr(line, '\n'), *arg;
+		unsigned int i;
+
+		if (end)
+			*end = 0;
+		script_at = end ? end + 1 : NULL;
+		arg = strchr(line, ' ');
+		arg = arg ? arg + 1 : line + strlen(line);
+		if (!strncmp(line, "tap ", 4)) {
+			int x = atoi(arg), y = atoi(strchr(arg, ' ') ? strchr(arg, ' ') : arg);
+
+			touch(1, x, y);
+			touch(0, x, y);
+		} else if (!strncmp(line, "press ", 6)) {
+			for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+				if (!strcmp(arg, names[i].name)) {
+					button(names[i].code, 1);
+					button(names[i].code, 0);
+				}
+		} else if (!strncmp(line, "type ", 5)) {
+			send(arg, strlen(arg));
+		} else if (!strncmp(line, "enter", 5)) {
+			send("\r", 1);
+		} else if (!strncmp(line, "wait ", 5)) {
+			script_next = now_ms() + atoi(arg);
+		} else if (!strncmp(line, "log ", 4)) {
+			kmsg(arg, "");
+		} else if (!strncmp(line, "state", 5)) {
+			log_state();
+		} else if (!strncmp(line, "quit", 4)) {
+			quit = 1;
+		}
+	}
 }
 
 /* ---- setup ---- */
@@ -768,6 +1151,7 @@ static void *map_fb(const char *dev, int *fd, size_t *len)
 	*fd = open(dev, O_RDWR);
 	if (*fd < 0 || ioctl(*fd, FBIOGET_FSCREENINFO, &fix))
 		return NULL;
+	cloexec(*fd);
 	p = mmap(NULL, fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, *fd, 0);
 	if (p == MAP_FAILED)
 		return NULL;
@@ -786,36 +1170,51 @@ static int find_input(const char *want)
 		if (fd < 0)
 			continue;
 		if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) > 0 &&
-		    !strcmp(name, want))
+		    !strcmp(name, want)) {
+			cloexec(fd);
 			return fd;
+		}
 		close(fd);
 	}
 	return -1;
 }
 
+/* the shared palette: 16 terminal colours, a 6x6x6 cube, 24 greys (desk.h) */
 static void palette(void)
 {
-	static const unsigned char rgb[16][3] = {
+	static const unsigned char vga[16][3] = {
 		{ 0, 0, 0 }, { 170, 0, 0 }, { 0, 170, 0 }, { 170, 85, 0 },
 		{ 0, 0, 170 }, { 170, 0, 170 }, { 0, 170, 170 },
 		{ 170, 170, 170 }, { 85, 85, 85 }, { 255, 85, 85 },
 		{ 85, 255, 85 }, { 255, 255, 85 }, { 85, 85, 255 },
 		{ 255, 85, 255 }, { 85, 255, 255 }, { 255, 255, 255 },
 	};
-	unsigned short r[16], g[16], b[16];
-	struct fb_cmap cmap = { 0, 16, r, g, b, NULL };
+	static unsigned short r[256], g[256], b[256];
+	struct fb_cmap cmap = { 0, 256, r, g, b, NULL };
 	int i;
 
-	for (i = 0; i < 16; i++) {
-		r[i] = rgb[i][0] * 257;
-		g[i] = rgb[i][1] * 257;
-		b[i] = rgb[i][2] * 257;
+	for (i = 0; i < 256; i++) {
+		int rr, gg, bb;
+
+		if (i < 16) {
+			rr = vga[i][0], gg = vga[i][1], bb = vga[i][2];
+		} else if (i < 232) {
+			rr = (i - 16) / 36 * 51;
+			gg = (i - 16) / 6 % 6 * 51;
+			bb = (i - 16) % 6 * 51;
+		} else {
+			rr = gg = bb = 8 + (i - 232) * 10;
+		}
+		r[i] = rr * 257;
+		g[i] = gg * 257;
+		b[i] = bb * 257;
 	}
 	ioctl(fb0, FBIOPUTCMAP, &cmap);
 }
 
 static void restore_console(void)
 {
+	pan(0, 0);
 	ioctl(tty, KDSETMODE, KD_TEXT);
 	tcflush(0, TCIFLUSH);		/* buttons also typed into the console */
 }
@@ -829,15 +1228,35 @@ static void on_signal(int sig)
 	_exit(128 + sig);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
 	struct pollfd pfd[2 + MAX_TASKS];
 	int slot[2 + MAX_TASKS];
 	struct input_event ev[16];
-	int touch_fd, keys_fd, x = 0, y = 0, pen = 0, next_info = 0, i;
+	int touch_fd, keys_fd, x = 0, y = 0, pen = 0, i;
 	size_t top_len;
 	char buf[256];
 
+	if (strstr(argv[0], "desktest")) {	/* /bin/desktest: the boot test */
+		static char *test[] = { "desk", "-s", "/etc/desk.test", NULL };
+
+		argc = 3;
+		argv = test;
+	}
+	if (argc == 3 && !strcmp(argv[1], "-s")) {
+		int fd = open(argv[2], O_RDONLY), n = -1;
+
+		if (fd >= 0) {
+			n = read(fd, script, sizeof(script) - 1);
+			close(fd);
+		}
+		if (n < 0) {
+			fprintf(stderr, "desk: can't read %s\n", argv[2]);
+			return 1;
+		}
+		script[n] = 0;
+		script_at = script;
+	}
 	top = map_fb("/dev/fb0", &fb0, &top_len);
 	bot = map_fb("/dev/fb1", &fb1, &bot_len);
 	touch_fd = find_input("nds-arm7");
@@ -852,16 +1271,18 @@ int main(void)
 	signal(SIGTERM, on_signal);
 	signal(SIGINT, on_signal);
 	signal(SIGHUP, on_signal);
+	signal(SIGPIPE, SIG_IGN);
 	tty = ioctl(0, KDSETMODE, KD_GRAPHICS) ? open("/dev/tty0", O_RDWR) : 0;
 	if (tty > 0)
 		ioctl(tty, KDSETMODE, KD_GRAPHICS);
 	palette();
 	draw_bottom();
 	start_term();
+	script_next = now_ms();
 
 	while (!quit) {
-		int n, np = 0;
-		struct timespec now;
+		int n, np = 0, wait = 250;
+		unsigned int now;
 
 		pfd[np].fd = touch_fd;
 		pfd[np].events = POLLIN;
@@ -872,20 +1293,26 @@ int main(void)
 			slot[np++] = -2;
 		}
 		for (i = 0; i < MAX_TASKS; i++)
-			if (tasks[i].kind == T_TERM && tasks[i].fd >= 0) {
+			if (tasks[i].kind != T_FREE && tasks[i].fd >= 0) {
 				pfd[np].fd = tasks[i].fd;
 				pfd[np].events = POLLIN;
 				slot[np++] = i;
 			}
-		poll(pfd, np, 250);
+		if (script_at && *script_at) {
+			int left = (int)(script_next - now_ms());
+
+			wait = left < 0 ? 0 : left < wait ? left : wait;
+		}
+		poll(pfd, np, wait);
 		reap();
 
-		clock_gettime(CLOCK_MONOTONIC, &now);
-		if (front >= 0 && tasks[front].kind == T_INFO &&
-		    now.tv_sec >= next_info) {
-			draw_info();
-			next_info = now.tv_sec + 1;
-		}
+		now = now_ms();
+		for (i = 0; i < MAX_TASKS; i++)
+			if (tasks[i].kind == T_APP && tasks[i].kill_at &&
+			    (int)(now - tasks[i].kill_at) >= 0) {
+				kill_app(&tasks[i]);
+				tasks[i].kill_at = 0;
+			}
 
 		for (i = 0; i < np; i++) {
 			int j;
@@ -895,7 +1322,11 @@ int main(void)
 			if (slot[i] >= 0) {
 				struct task *t = &tasks[slot[i]];
 
-				if (t->kind != T_TERM)
+				if (t->kind == T_APP) {
+					app_read(t);
+					continue;
+				}
+				if (t->kind != T_TERM || t->fd < 0)
 					continue;
 				n = read(t->fd, buf, sizeof(buf));
 				if (n <= 0)
@@ -918,21 +1349,21 @@ int main(void)
 					y = e->value;
 				else if (e->type == EV_KEY && e->code == BTN_TOUCH)
 					pen = e->value;
-				else if (e->type == EV_KEY && e->value)
-					button(e->code);
+				else if (e->type == EV_KEY)
+					button(e->code, e->value);
 				else if (e->type == EV_SYN && slot[i] == -1)
 					touch(pen, x, y);
 			}
 		}
+		run_script();
 	}
 
 	for (i = 0; i < MAX_TASKS; i++)
-		if (tasks[i].kind == T_TERM)
-			hang_up(&tasks[i]);
+		end_task(&tasks[i]);
 	for (i = 0; i < 40 && waitpid(-1, NULL, WNOHANG) >= 0; i++)
 		usleep(50000);			/* up to 2 s to exit */
 	for (i = 0; i < MAX_TASKS; i++)
-		if (tasks[i].kind == T_TERM)
+		if (tasks[i].kind != T_FREE)
 			kill(-tasks[i].pid, SIGKILL);
 	while (waitpid(-1, NULL, 0) > 0)
 		;

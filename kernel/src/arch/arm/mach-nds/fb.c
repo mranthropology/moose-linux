@@ -11,7 +11,9 @@
  * 53 lines with the 4x6 font) instead of redrawing the whole screen per
  * line, as it must on a fixed simple-framebuffer.
  *
- * Rows are 512 pixels (bytes) apart; only the left 256 are shown.
+ * Rows are 512 pixels (bytes) apart. The console uses the left 256;
+ * the window can also pan right (BG2X), which desk uses to keep app
+ * pictures in the right half and switch between them with one write.
  */
 #include <linux/fb.h>
 #include <linux/io.h>
@@ -63,9 +65,10 @@ static int nds_fb_pan_display(struct fb_var_screeninfo *var,
 {
 	struct nds_fb *f = info->par;
 
-	if (var->xoffset || var->yoffset + YRES > VYRES)
+	if (var->xoffset + XRES > VXRES || var->yoffset + YRES > VYRES)
 		return -EINVAL;
-	writel(var->yoffset << 8, f->regs + BG2Y);	/* 20.8 fixed point */
+	writel(var->xoffset << 8, f->regs + BG2X);	/* 20.8 fixed point */
+	writel(var->yoffset << 8, f->regs + BG2Y);
 	return 0;
 }
 
@@ -126,12 +129,13 @@ static int nds_fb_probe(struct platform_device *pdev)
 	info->fix.type = FB_TYPE_PACKED_PIXELS;
 	info->fix.visual = FB_VISUAL_PSEUDOCOLOR;
 	info->fix.line_length = VXRES;
+	info->fix.xpanstep = 1;
 	info->fix.ypanstep = 1;
 	info->fix.accel = FB_ACCEL_NONE;
 
 	info->var.xres = XRES;
 	info->var.yres = YRES;
-	info->var.xres_virtual = XRES;
+	info->var.xres_virtual = VXRES;
 	info->var.yres_virtual = VYRES;
 	info->var.bits_per_pixel = 8;
 	info->var.red.length = 5;

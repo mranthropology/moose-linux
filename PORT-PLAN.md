@@ -171,7 +171,7 @@ Revised 2026-12-15 after reading Nugget's `desktop/README.md`, `userland/nugdesk
 **Small steps that pay off before any desktop:**
 1. ~~**Hardware-scrolled console.** Move the top screen from VRAM display mode to an engine-A bitmap background, and give the framebuffer driver hardware panning. Scrolling then costs a register write, not a 96 KB copy, so `top`, `ls` and `dmesg` would draw much faster.~~ **Done 2026-12-15** (`mach-nds/fb.c`): 8-bit 512×512 background in VRAM A+B; 300 lines of output went from 1.55 s to 0.78 s in DeSmuME.
 2. ~~**Let a program take the bottom screen.**~~ **Done 2026-12-15**, differently: the bottom screen is `/dev/fb1`, and the keyboard steps aside while a program holds it open (not on `KD_GRAPHICS`, which belongs to the top screen's console). Part of milestone 1 below.
-3. **Scripted input for tests,** like `NUGDESK_SCRIPT`: a test harness that drives the desktop through a file, without emulator timing. The emulator taps (`tap@X,Y`) already cover the kernel side.
+3. ~~**Scripted input for tests,**~~ **Done 2026-12-16:** `desk -s FILE` (milestone 3).
 
 ### Phase 9: Distribution
 1. One build script producing every variant from config fragments, in Docker. **[Nugget]** `make-floppy.sh plus [set]`.
@@ -225,4 +225,6 @@ Rich chose a PDA-style layout over Nugget's overlapping windows: the front app f
    - Touch, keys and lid are readable through `/dev/input/event*`.
    - `/bin/draw` exercises all of it.
 2. ~~**Desktop core:**~~ **Done 2026-12-15** (`/bin/desk`), confirmed on a DS Lite. Launcher on the bottom screen, full-screen apps on top, terminals on ptys, task switching, an Info page. See `PHASE8-LOG.md`.
-3. **SDK and apps:** app library and protocol, system monitor, settings, a game; scripted input for tests.
+3. **SDK and apps:** mostly done 2026-12-16 in DeSmuME; hardware pending. See `PHASE8-LOG.md`.
+   - Done: the app protocol and library (`userland/sdk`), `sysmon`, the game `worm`, scripted input (`desk -s`, `desktest`).
+   - Open: **settings**. What it should control is undecided; most candidates (backlight, clock) need kernel or ARM7 work first.

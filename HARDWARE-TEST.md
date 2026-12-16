@@ -48,6 +48,8 @@ Type `desk` and press `RET`.
   2. Tap **+TERM** for a second terminal, type `top`, then tap the `sh 1` tab. The first terminal should be just as you left it. Tap `sh 2` again and `top` is still running.
   3. Tap **INFO**: memory and the running tasks.
   4. **CLOSE** ends the front task. **QUIT** ends the desktop and brings the console back.
+5. Tap **SYSMON**: CPU and memory graphs, and each process with its RAM. Tap **WORM**: steer with the D-pad or by tapping the touch pad on the side you want to turn to; A starts and pauses. Switch tabs mid-game and come back: worm pauses itself.
+- Two apps can run at once (their pictures live in spare video memory); a third button press is ignored.
 - The buttons type into the front terminal: A Enter, B Backspace, Start Esc, Select Tab, the D-pad arrows, X space, Y `/`. L and R latch Shift and Ctrl.
 
 ## What to report

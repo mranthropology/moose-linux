@@ -37,6 +37,8 @@ tap() {
   xdotool mousemove $((272 + $1)) $((300 + $2)) mousedown 1; sleep 0.1; xdotool mouseup 1
 }
 prompts() { grep -c '^/ #' $T/$1.txt; }
+# waitlog TEXT [SECONDS]: wait for a kernel message (desk's script logs steps)
+waitlog() { for i in $(seq 1 $((${2:-15} * 4))); do grep -q "$1" $T/emu.log && return 0; sleep 0.25; done; return 1; }
 # both NAME: screenshot both screens (top above bottom) to $T/NAME.png
 both() { xwd -root -silent | convert xwd:- -crop 256x384+272+108 +repage $T/$1.png; }
 # px NAME X Y: "r,g,b" of a pixel in $T/NAME.png (bottom screen starts at y=192)
@@ -139,8 +141,18 @@ if [ $booted = 0 ]; then
   sleep 4; taps $ECHO_HI; sleep 2; screen desk1
   tap 32 48; sleep 3; taps $ECHO_TWO; sleep 2; screen desk2	# +TERM
   tap 32 12; sleep 2; screen desk3; both deskterm	# tab "sh 1"
-  tap 96 48; sleep 2; screen desk4; both desk	# INFO
-  tap 224 48; sleep 3; screen desk5				# QUIT
+  tap 76 48; sleep 3; screen desk4; both desk	# SYSMON
+  tap 230 48; sleep 3; screen desk5				# QUIT
+fi
+# 7. desk apps (Phase 8 milestone 3), driven by desk's script mode
+#    (/etc/desk.test): worm on the touch pad, sysmon, switching, CLOSE
+if [ $booted = 0 ]; then
+  taps 80,132 72,108 64,132 160,132 104,108 72,108 64,132 104,108 236,132	# desktest RET
+  waitlog 'desk: step worm' 20 && { screen worm; both wormpair; }
+  waitlog 'desk: step sysmon' && screen sysmon
+  waitlog 'desk: step paused' && screen paused
+  waitlog 'desk: front=sysmon tasks=sh 1,sysmon,$' 10
+  sleep 4; screen desk6
 fi
 # 3. Debug channel: kernel messages reach the host without the screen
 grep -vE '^(ALSA lib|Failed to Initialize|Microphone init|DeSmuME [0-9]|/usr/games)' $T/emu.log > $T/kernel.log
@@ -165,8 +177,22 @@ check desk-term $? "typed 'echo hi' into desk's terminal (a shell on a pty)"
 grep -q '^two$' $T/desk2.txt 2>/dev/null && ! grep -q '^hi$' $T/desk2.txt &&
   grep -q '^hi$' $T/desk3.txt && ! grep -q '^two$' $T/desk3.txt
 check desk-switch $? "second terminal shows 'two'; its tab back to the first shows 'hi'"
-grep -q 'Moose Linux desk' $T/desk4.txt 2>/dev/null && grep -q 'sh 1' $T/desk4.txt && grep -q 'sh 2' $T/desk4.txt
-check desk-info $? "$(grep 'memory:' $T/desk4.txt 2>/dev/null | sed 's/^ *//')"
+grep -q 'System monitor' $T/desk4.txt 2>/dev/null && grep -q ' desk ' $T/desk4.txt && grep -q 'KB free of' $T/desk4.txt
+check desk-sysmon $? "$(grep -o 'memory.*' $T/desk4.txt 2>/dev/null)"
+grep -q 'desk: front=worm tasks=sh 1,worm,' $T/kernel.log && grep -q 'worm   score' $T/worm.txt 2>/dev/null &&
+  [ "$(grep -c '' $T/worm.txt)" -gt 3 ]
+check app-worm $? "worm in front, on the pad: $(grep -o 'worm .*' $T/worm.txt 2>/dev/null | sed 's/  */ /g')"
+grep -q 'desk: front=sysmon tasks=sh 1,worm,sysmon,' $T/kernel.log && grep -q 'System monitor' $T/sysmon.txt 2>/dev/null
+check app-sysmon $? "second app; switching panned to its picture"
+# the script pauses worm (shot "worm"), resumes it, switches away and back:
+# worm must have moved on, and paused itself when it lost the front
+moved=$(compare -metric AE $T/worm.png $T/paused.png null: 2>&1)
+grep -q 'paused' $T/worm.txt 2>/dev/null && grep -q 'paused' $T/paused.txt && [ "${moved:-0}" -gt 0 ] 2>/dev/null
+check app-switch $? "worm moved on ($moved px changed) and paused itself in the back"
+grep -q 'desk: front=sysmon tasks=sh 1,sysmon,$' $T/kernel.log
+check app-close $? "CLOSE ended worm: $(grep -o 'desk: front=.*' $T/kernel.log | tail -1)"
+[ "$(grep -c 'bottom screen back to the keyboard' $T/kernel.log)" -ge 4 ] && tail -1 $T/desk6.txt | grep -q '^/ #'
+check desk-script $? "desk -s: script ran to 'quit', console back"
 [ "$(grep -c 'bottom screen back to the keyboard' $T/kernel.log)" -ge 3 ] && tail -1 $T/desk5.txt | grep -q '^/ #'
 check desk-quit $? "QUIT: console prompt and keyboard back"
 check draw-handback $? "keyboard redrawn after draw (pixel now $back_px)"

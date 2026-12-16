@@ -162,3 +162,62 @@ Milestone 1 is done. Next is milestone 2: the desktop core.
 ## 2026-12-15: Milestone 2 confirmed on hardware
 
 Rich reports that `desk` works on the DS Lite (build 19:43). Milestone 2 is done. Next is milestone 3: the app protocol over pipes, an SDK without stdio, and apps.
+
+## 2026-12-16: Milestone 3, apps (protocol, library, sysmon, worm, scripted input)
+
+**The app protocol** (`userland/sdk/desk.h`), after NugDesk:
+- An app is its own program. desk starts it with two pipes: fd 3 carries events from desk (8-byte records), and fd 4 carries drawing commands to desk. Nothing waits for a reply.
+- **Commands:** `FILL`, `TEXT` (4×6 font), `BLIT` (up to 1 KB of pixels), `TITLE` (the tab's name) and `INPUT` (keyboard or touch pad).
+- **Events:** `KEY` (characters from the keyboard; buttons pressed and released), `TOUCH` (pad mode only: pen down, moves, up), `SHOW` (in front or not) and `QUIT`.
+- **Batches:** the library sends each batch in one write under `PIPE_BUF`, so desk applies it whole. Apps draw a change and then call `dk_wait()`.
+- **Palette:** one shared 256-colour palette. 0–15 are the terminal's colours, then a 6×6×6 cube (`DK_RGB`) and 24 greys (`DK_GREY`).
+
+**App pictures live in VRAM, and a switch is one register write:**
+- The top screen is a 512×512 bitmap. Terminals use the left half. The right half holds two 256×192 app pictures, at rows 0 and 192.
+- desk draws an app's commands into its picture whether or not it's in front. Bringing an app forward pans the screen to its picture (`fb.c` now pans in x too: `BG2X`, `xres_virtual` 512), so apps never redraw for a switch and use no main RAM for their picture.
+- The limit this sets: two apps at once. Another app needs a spare VRAM bank (bank D could add more).
+- Terminal clears now touch only the left half.
+
+**The library** (`userland/sdk/libdesk.c`), with Nugget's rules:
+- No stdio, no malloc: a 2 KB command buffer, plus small helpers (`dk_read`, `dk_num`, `dk_fmt`, `dk_cat`, `dk_ms`, `dk_rand`).
+- The build fails if `printf`, `fopen`, `malloc` or `vfprintf` turns up in the apps.
+
+**Apps** (`userland/apps/bundle`): one multi-call binary, `/bin/apps`, 11 KB. `/bin/sysmon` and `/bin/worm` link to it.
+- **sysmon:**
+  - CPU use and memory in use over the last 2 minutes;
+  - user processes with their RAM: statm's "data" field, which for a FLAT program is its data + bss + stack. "size" would count code that runs in place from ROM; that read 932 KB for init.
+  - Kernel threads are left out.
+- **worm:** an original take on the worm genre.
+  - Steer with the D-pad, or by tapping the touch pad on the side to turn to. A or Start starts and pauses. The worm speeds up as it grows.
+  - It asks desk for the pad (`dk_input(DK_PAD)`), and pauses itself when it loses the front.
+  - Each step sends only the cells that changed.
+- **RAM per app:** 12 KB each in sysmon's list (10.9 KB data + bss + stack). desk itself is 28 KB.
+
+**desk:**
+- The launcher is now `+TERM`, `SYSMON`, `WORM`, `CLOSE`, `QUIT`. The built-in Info page is gone; sysmon replaces it.
+- `CLOSE` on an app sends `QUIT`, then SIGKILL after 2 s. An app that sends nonsense is killed.
+- Hardware buttons go to an app raw (pressed and released); a shell still gets bytes.
+- desk's file descriptors are now close-on-exec, so shells and apps no longer inherit the screens.
+
+**Scripted input:**
+- `desk -s FILE` runs `tap X Y`, `press BUTTON`, `type TEXT`, `enter`, `wait MS`, `log TEXT`, `state` and `quit`.
+- `log` and `state` write to `/dev/kmsg`, so the boot test waits for desk's own log lines instead of sleeping and guessing.
+- `/bin/desktest` (a link to desk) runs `/etc/desk.test`.
+
+**Boot test: 29 checks, all passing.**
+- `desk-sysmon` (replaces `desk-info`);
+- `app-worm`: worm in front on the touch pad, drawing;
+- `app-sysmon`: a second app, and switching panned to its picture;
+- `app-switch`: worm moved on after resuming, and paused itself when sent to the back;
+- `app-close`: CLOSE ended worm;
+- `desk-script`: the script ran to `quit`.
+- Screenshot: `out/test/apps-pair.png`.
+
+**Memory:** 1424 KB free at boot (was 1436: the bigger ROMfs). With desk, two shells and sysmon running, 1104 KB free.
+
+**Not done yet:**
+- Settings (what it controls is open).
+- Hardware.
+- Apps can't draw on the bottom screen.
+- No app-to-app or file-picking support.
+- The ARM7 firmware build prints an assembler warning ("unterminated string"), which this milestone didn't cause.

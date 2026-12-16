@@ -58,6 +58,52 @@ F=$W/linux-7.3.9/lib/fonts/font_mini_4x6.c
   echo "};"; } > /tmp/font4x6.h
 [ $(grep -c '^\s*0x' /tmp/font4x6.h) = 1536 ] || { echo "FAIL: font4x6.h"; exit 1; }
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -I/tmp $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/desk $U/apps/desk.c
+# desk apps (Phase 8 milestone 3): one multi-call binary on the app library
+# (userland/sdk), no stdio; /bin/sysmon and /bin/worm are links to it
+${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/apps $U/apps/bundle/*.c $U/sdk/libdesk.c
+for a in sysmon worm; do ln -sf /bin/apps $R/bin/$a; done
+# desktest: desk driven by a script of input (the boot test runs it). Taps are
+# bottom-screen pixels: launcher buttons at x 25 (+TERM), 76 (SYSMON),
+# 127 (WORM), 178 (CLOSE), 230 (QUIT), y 48; tabs at x 32, 96, 160, 224, y 12.
+cat > $R/etc/desk.test <<'SCRIPT'
+wait 2500
+tap 127 48
+wait 1500
+state
+press a
+wait 800
+tap 128 180
+wait 400
+press a
+log step worm
+wait 2500
+tap 76 48
+wait 3000
+state
+log step sysmon
+wait 2500
+tap 96 12
+wait 300
+press a
+wait 600
+tap 160 12
+wait 500
+tap 96 12
+wait 300
+log step paused
+wait 2500
+tap 178 48
+wait 2500
+state
+quit
+SCRIPT
+ln -sf /bin/desk $R/bin/desktest
+for b in desk apps; do
+  $FLTHDR $R/bin/$b | awk -v b=$b '/Data Start/{ds=strtonum($3)} /BSS End/{be=strtonum($3)} /Stack Size/{st=strtonum($3)} END{print b " per-process RAM: " be-ds+st " bytes (data + bss + stack)"}'
+done
+syms=$(${CROSS}nm $R/bin/apps.gdb) && echo "$syms" | grep -q ' T sysmon_main$' || { echo "FAIL: no symbols for apps"; exit 1; }
+echo "$syms" | grep -E ' (printf|fopen|malloc|vfprintf)$' && { echo "FAIL: apps pulled in stdio or malloc"; exit 1; }
+echo "apps: no stdio, no malloc"
 rm -f $R/bin/*.gdb
 file $R/bin/hello0 $R/bin/hello1
 file $R/bin/hello1 | grep -q " ram" && { echo "FAIL: hello1 would load to RAM"; exit 1; }

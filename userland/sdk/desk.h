@@ -1,0 +1,92 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/*
+ * desk.h: the Moose Linux app protocol and app library (Phase 8 milestone 3).
+ *
+ * An app is a separate program that desk starts with two pipes:
+ *   fd 3  events from desk (struct dk_event, 8 bytes each)
+ *   fd 4  drawing commands to desk
+ * Nothing waits for a reply. The app draws on a 256x192 picture that desk
+ * keeps in spare video memory, so switching tasks never asks the app to
+ * redraw. The library batches commands and sends each batch in one write
+ * (under PIPE_BUF, so desk never sees half of one): draw a change, then
+ * call dk_wait(), and the change lands as a whole ("never flash").
+ *
+ * Library rules (from Nugget's SDK): no stdio, no malloc, small static
+ * buffers, so an app's data + bss + stack stays a few KB.
+ */
+#ifndef MOOSE_DESK_H
+#define MOOSE_DESK_H
+
+#define DK_EVENTS_FD	3
+#define DK_DRAW_FD	4
+#define DK_W		256
+#define DK_H		192
+#define DK_PAD_W	256		/* the touch pad: the keyboard's area */
+#define DK_PAD_H	120
+
+/* ---- wire format: app to desk (16-bit fields little-endian) ---- */
+enum {
+	DK_OP_FILL = 1,		/* x y w h (u16), colour (u8) */
+	DK_OP_TEXT,		/* x y (u16), fg bg (u8), n (u8), n chars; 4x6 font */
+	DK_OP_BLIT,		/* x y w h (u16), w*h bytes (at most DK_BLIT_MAX) */
+	DK_OP_TITLE,		/* n (u8), n chars: the task's tab, up to 7 */
+	DK_OP_INPUT,		/* mode (u8): DK_KEYBOARD or DK_PAD */
+};
+#define DK_BLIT_MAX	1024
+
+enum { DK_KEYBOARD, DK_PAD };
+
+/* ---- wire format: desk to app ---- */
+struct dk_event {
+	unsigned char type;
+	unsigned char down;	/* key: 1 pressed, 0 released; touch: pen */
+	unsigned short code;	/* key: a character or DK_K_* */
+	short x, y;		/* touch: position on the pad */
+};
+
+enum {
+	DK_EV_KEY = 1,		/* a keyboard character (down only) or a button */
+	DK_EV_TOUCH,		/* pad mode only: pen down, moves, up */
+	DK_EV_SHOW,		/* down 1: the app is in front; 0: it is not */
+	DK_EV_QUIT,		/* the user closed the app: exit soon */
+};
+
+/* buttons: codes above any character */
+enum {
+	DK_K_A = 0x100, DK_K_B, DK_K_X, DK_K_Y, DK_K_L, DK_K_R,
+	DK_K_START, DK_K_SELECT, DK_K_UP, DK_K_DOWN, DK_K_LEFT, DK_K_RIGHT,
+};
+
+/*
+ * Colours: one 256-entry palette shared by everything on the top screen.
+ *   0-15     the terminal's 16 colours (VGA order: 0 black ... 15 white)
+ *   16-231   a 6x6x6 cube: DK_RGB(r, g, b), each 0-5
+ *   232-255  greys: DK_GREY(0..23), dark to light
+ */
+#define DK_RGB(r, g, b)	(16 + 36 * (r) + 6 * (g) + (b))
+#define DK_GREY(n)	(232 + (n))
+#define DK_BLACK	0
+#define DK_YELLOW	11
+#define DK_WHITE	15
+
+/* ---- the library (libdesk.c) ---- */
+int dk_init(const char *title);		/* -1 when not started by desk */
+void dk_fill(int x, int y, int w, int h, int colour);
+void dk_text(int x, int y, const char *s, int fg, int bg);
+void dk_blit(int x, int y, int w, int h, const unsigned char *pixels);
+void dk_title(const char *title);
+void dk_input(int mode);
+void dk_flush(void);
+/* flush, then wait up to ms (-1: forever): 1 event, 0 timeout, -1 desk gone */
+int dk_wait(struct dk_event *e, int ms);
+
+/* small helpers, in place of stdio */
+unsigned int dk_ms(void);			/* monotonic milliseconds */
+unsigned int dk_rand(void);
+int dk_read(const char *path, char *buf, int size);	/* NUL-terminated */
+long dk_num(const char **p);	/* skip to the next number, parse it */
+char *dk_fmt(char *out, long v, int width);	/* right-aligned; returns end */
+char *dk_cat(char *out, const char *s);		/* append; returns end */
+int dk_len(const char *s);
+
+#endif
