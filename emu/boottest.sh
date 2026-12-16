@@ -29,10 +29,12 @@ press() {
   xdotool windowfocus "$(xdotool search --name . 2>/dev/null | tail -1)" 2>/dev/null
   xdotool keydown "$1"; sleep 0.15; xdotool keyup "$1"
 }
-# tap X Y: stylus tap at bottom-screen pixel X,Y (bottom screen is below the top)
+# tap X Y: stylus tap at bottom-screen pixel X,Y (bottom screen is below the top).
+# Held 0.1 s: well under the 250 ms key-repeat delay, with the ARM7 firmware
+# adding ~33 ms to a release.
 tap() {
   xdotool windowfocus "$(xdotool search --name . 2>/dev/null | tail -1)" 2>/dev/null
-  xdotool mousemove $((272 + $1)) $((300 + $2)) mousedown 1; sleep 0.2; xdotool mouseup 1
+  xdotool mousemove $((272 + $1)) $((300 + $2)) mousedown 1; sleep 0.1; xdotool mouseup 1
 }
 prompts() { grep -c '^/ #' $T/$1.txt; }
 # both NAME: screenshot both screens (top above bottom) to $T/NAME.png
