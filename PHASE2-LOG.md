@@ -2,7 +2,7 @@
 
 ## 2026-12-15: ARM7 firmware, touch, on-screen keyboard
 
-**Retarget:** Rich has a DS Lite with a slot-1 flashcart and no DSi. Phase 2 now targets the DS/DS Lite; the DSi is deferred (`PORT-PLAN.md`).
+**Retarget:** the test hardware is a DS Lite with a slot-1 flashcart; no DSi. Phase 2 now targets the DS/DS Lite; the DSi is deferred (`PORT-PLAN.md`).
 
 ### ARM7 companion firmware (`boot/arm7/`, replaces `stub7.S`)
 - Freestanding C plus a small `start.S`, built with the same Debian cross GCC as the kernel, `-mcpu=arm7tdmi -marm`. **No BlocksDS/libnds**, and no libgcc: Debian's is ARMv5, and the build fails on any ARMv5 instruction (`blx`, `clz`, `ldrd`, ...). 452 bytes.
@@ -49,7 +49,7 @@
 
 ## 2026-12-15: First boot on real hardware (DS Lite, slot-1 flashcart)
 
-Rich ran the CI-built `dslinux-ds.nds` from a flashcart. **It boots to the `/ #` prompt.** The on-screen keyboard draws correctly on the bottom screen. The top screen's display glitches are a fault in that DS's LCD, not the image.
+The CI-built `dslinux-ds.nds` was run from a flashcart. **It boots to the `/ #` prompt.** The on-screen keyboard draws correctly on the bottom screen. The top screen's display glitches are a fault in that DS's LCD, not the image.
 
 What the top screen shows:
 - Every sysinit line ran:
@@ -70,7 +70,7 @@ What the top screen shows:
 
 **Found by this test: the kernel depends on the loader's ITCM.** Low vectors (V clear) put the exception vectors at 0x00000000, which on the DS is only backed by ITCM. Here the loader left ITCM enabled. A loader that doesn't would break every IRQ and exception. DeSmuME maps ITCM at 0 whatever the enable bit says, so the emulator can't show this. Fix: stub9 sets the TCM regions itself (ITCM on at 0, DTCM off), so boot doesn't depend on the loader.
 
-**Follow-up the same day:** touch accuracy is good, and Rich typed and ran `uname`, `ls`, `top` and others on the on-screen keyboard. **That meets the Phase 2 exit: typing at a shell on a DS Lite.**
+**Follow-up the same day:** touch accuracy is good, and `uname`, `ls`, `top` and others were typed and run on the on-screen keyboard. **That meets the Phase 2 exit: typing at a shell on a DS Lite.**
 
 Still unconfirmed on hardware: X (space), Y (`/`) and the lid switch.
 

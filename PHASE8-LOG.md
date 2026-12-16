@@ -2,7 +2,7 @@
 
 ## 2026-12-15: Milestone 1, groundwork
 
-Rich chose a PDA-style layout: the front app full screen on the top screen; launcher, task switcher and keyboard on the bottom. Milestone 1 is the kernel groundwork any desktop needs, plus `/bin/draw`, a small program that uses all of it.
+The chosen layout is PDA-style: the front app full screen on the top screen; launcher, task switcher and keyboard on the bottom. Milestone 1 is the kernel groundwork any desktop needs, plus `/bin/draw`, a small program that uses all of it.
 
 ### What changed
 
@@ -53,12 +53,12 @@ Rich chose a PDA-style layout: the front app full screen on the top screen; laun
 
 ## 2026-12-15: First hardware run of `draw`
 
-On Rich's DS Lite:
+On the test DS Lite:
 - **Confirmed:** X types a space and Y a `/`, so the ARM7 input work is now checked on hardware. Both screens map, the bars and the pad draw, and strokes follow the stylus.
 - **Runaway line:** every few strokes, the stroke ends in a straight line to the nearest screen edge (top right one time, left another).
   - **Cause:** classic DS touchscreen behaviour. As the stylus lifts, KEYXY still reads "pressed" for a moment while the ADC returns garbage, and the driver clamps that to an edge.
 - **Freeze:** right after a runaway, nothing responds and the top marker stays at the last real position. Unexplained so far: either `draw` is stuck or the whole system is.
-- **Not a bug:** the dark marks on the top screen are a fault in Rich's unit; they show all the time.
+- **Not a bug:** the dark marks on the top screen are a fault in the test unit; they show all the time.
 
 **Changes:**
 - **ARM7 firmware filter** (`boot/arm7/main.c`):
@@ -93,7 +93,7 @@ New modes, to narrow it down on hardware:
 - The kernel and the rest of the system were fine. It looked like a whole-system freeze because `draw` held both screens.
 - The emulator's horizontal drag in the boot test never hit the bug. Real strokes jitter, which makes diagonal segments.
 
-**Correction:** the earlier explanation, garbage ADC readings as the pen lifts, was wrong for this symptom. The firmware filter added for it (agreeing double conversions, a one-frame hold, a two-frame release) stays as a precaution. Libraries for the DS filter pen-lift readings for the same reason. It costs 16 ms of latency, and whether it does anything on Rich's unit is unverified.
+**Correction:** the earlier explanation, garbage ADC readings as the pen lifts, was wrong for this symptom. The firmware filter added for it (agreeing double conversions, a one-frame hold, a two-frame release) stays as a precaution. Libraries for the DS filter pen-lift readings for the same reason. It costs 16 ms of latency, and whether it does anything on the test unit is unverified.
 
 **Fix and test:**
 - `e2` computed once per step.
@@ -161,7 +161,7 @@ Milestone 1 is done. Next is milestone 2: the desktop core.
 
 ## 2026-12-15: Milestone 2 confirmed on hardware
 
-Rich reports that `desk` works on the DS Lite (build 19:43). Milestone 2 is done. Next is milestone 3: the app protocol over pipes, an SDK without stdio, and apps.
+`desk` works on the DS Lite (build 19:43). Milestone 2 is done. Next is milestone 3: the app protocol over pipes, an SDK without stdio, and apps.
 
 ## 2026-12-16: Milestone 3, apps (protocol, library, sysmon, worm, scripted input)
 
@@ -224,7 +224,7 @@ Rich reports that `desk` works on the DS Lite (build 19:43). Milestone 2 is done
 
 ## 2026-12-16: Settings: the date and clock (`setup`, `rtc0`)
 
-Rich chose the date and clock as the first setting.
+The date and clock came first.
 
 **ARM7 firmware v2** (`boot/arm7`): the DS's clock chip (Seiko S-35180) is wired only to the ARM7.
 - The firmware bit-bangs its 3-wire serial line through the RTC register: the command byte high bit first, data bytes low bit first, as libnds does. At start it puts the chip in 24-hour mode.
@@ -263,7 +263,7 @@ Rich chose the date and clock as the first setting.
 
 ## 2026-12-16: Milestone 3 and the clock confirmed on hardware
 
-Rich's DS Lite, build 08:31:
+The test DS Lite, build 08:31:
 - **Clock:** `date` at boot matches the DS's clock. SETUP said "Clock set". The changed date survived a power cycle, so the ARM7's write sequence works on the real chip.
 - **Apps:** switching between tabs feels smooth, and sysmon refreshes at a good rate.
 - **Keyboard:** the 400 ms repeat delay feels right.
@@ -272,12 +272,12 @@ Milestone 3 is done. Worm on the touch pad wasn't reported on.
 
 ## 2026-12-16: Typing with the D-pad and A
 
-Rich asked for button typing on the on-screen keyboard. It's in both keyboards: the kernel's, at the console, and desk's.
+Button typing on the on-screen keyboard was requested. It's in both keyboards: the kernel's, at the console, and desk's.
 - **Keys:**
   - The D-pad moves a green highlight over the keys. The first press shows it, on `g`. Moves wrap around the row, and up or down picks the key under the middle of the current one.
   - A types the highlighted key, like a tap: Shift and Ctrl latch, and holding repeats.
   - Taps don't move the highlight.
-- **The button map changed (Rich's choice):** A types, Start is Enter. B is still Backspace and Select still Tab; L and R still latch Shift and Ctrl. Esc and the arrows are only on the on-screen keyboard now.
+- **The button map changed (by request):** A types, Start is Enter. B is still Backspace and Select still Tab; L and R still latch Shift and Ctrl. Esc and the arrows are only on the on-screen keyboard now.
 - **Kernel:**
   - The keypad reports A as `BTN_A` and the D-pad as `BTN_DPAD_*`, which the console's keyboard handler ignores.
   - `osk.c` adds an input handler on the keypad that moves the highlight and presses the key.
@@ -296,4 +296,4 @@ Rich asked for button typing on the on-screen keyboard. It's in both keyboards: 
 
 ## 2026-12-16: D-pad typing confirmed on hardware
 
-Rich's DS Lite, build c36cd26: typing with the D-pad and A works. Worm still plays with the D-pad.
+The test DS Lite, build c36cd26: typing with the D-pad and A works. Worm still plays with the D-pad.

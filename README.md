@@ -1,28 +1,50 @@
 # Moose Linux
 
 Current mainline Linux on the Nintendo DS: a modern successor to
-[DSLinux](https://www.dslinux.org/) (uClinux 2.6.14). Linux **7.3.9** boots
-on a real DS Lite (4 MB) from a slot-1 flashcart to a BusyBox shell. It has
-interrupts, timers, buttons, caches and the MPU working, touch input through
-its own ARM7 firmware, and an on-screen keyboard on the bottom screen.
-
-- [`PORT-PLAN.md`](PORT-PLAN.md): the phased plan
-- [`PHASE0-LOG.md`](PHASE0-LOG.md), [`PHASE1-LOG.md`](PHASE1-LOG.md), [`PHASE2-LOG.md`](PHASE2-LOG.md): what was done, what broke, and why
-- [`HARDWARE-TEST.md`](HARDWARE-TEST.md): running the image on a DS Lite with a flashcart
+[DSLinux](https://www.dslinux.org/) (uClinux 2.6.14). Linux **7.3.9** boots on
+a real DS Lite (4 MB of RAM, no MMU) from a slot-1 flashcart to a BusyBox
+shell, with a small touch desktop, SD card storage and WiFi.
 
 ![Shell prompt](out/phase1-caches-mpu.png)
 
-## Layout
+This is a hobby project and experimental. Back up your SD card before
+trying it. Not affiliated with or endorsed by Nintendo.
 
-| Path | What |
-|---|---|
-| `kernel/patches/` | patches on top of Linux 7.3.9, applied in order |
-| `kernel/src/arch/arm/mach-nds/` | machine code (IRQ, timer, keypad); `docker/mkpatch.sh` turns it into patch 0003 |
-| `kernel/configs/`, `kernel/dts/` | config fragments and the device tree |
-| `boot/` | ARM9 boot stub, ARM7 companion firmware (`boot/arm7`), and the `.nds` packer |
-| `userland/` | BusyBox config, uClibc XIP support, test programs |
-| `docker/` | build image and the scripts that run inside it |
-| `emu/` | headless DeSmuME image, screen-to-text decoder, boot test |
+## What works
+
+Tested on a DS Lite with a DSpico flashcart; everything also runs in DeSmuME.
+
+- **Kernel:** interrupts, timers, caches and the MPU, ARM7 companion
+  firmware (touch, X/Y, lid, real-time clock, power-off), a hardware-scrolled
+  console on the top screen.
+- **Input:** an on-screen keyboard on the bottom screen, by stylus or by
+  D-pad and A. Start is Enter, B Backspace, Select Tab, X space, Y `/`, L and
+  R latch Shift and Ctrl.
+- **Desktop (`desk`):** a PDA-style launcher, terminals, task switching, and
+  small apps: a system monitor, a worm game, a clock and date setup.
+- **Storage:** the flashcart's SD card through its DLDI driver, mounted at
+  `/sd` (FAT32). `/home` and `/opt` live on the card; `poweroff` (or desk's
+  OFF button) unmounts it cleanly and switches the DS off.
+- **WiFi (open networks):** `wifi scan`, `wifi join NAME`. The kernel's own
+  TCP/IP stack doesn't fit in 4 MB, so networking is a user program built on
+  [lwIP](https://savannah.nongnu.org/projects/lwip/): `net up` (DHCP),
+  `net ping HOST`, `net get URL` (http:// downloads). The DS's radio is
+  802.11b only, with no WPA; WEP isn't supported yet.
+
+About 900 KB of RAM is free at the shell prompt.
+
+## Running it on a DS
+
+You need a DS or DS Lite and a slot-1 flashcart whose loader applies DLDI
+patches (a DSpico with Pico Loader is tested).
+
+1. Build (below), or take `moose-linux-ds.nds` from a CI run's artifact.
+2. Copy `moose-linux-ds.nds` to the card and start it from the flashcart's
+   menu.
+3. For networking, also copy `out/sd/moose/opt/bin/net` into
+   `moose/opt/bin/` on the card (Moose creates the folder on first boot).
+
+[`HARDWARE-TEST.md`](HARDWARE-TEST.md) walks through everything step by step.
 
 ## Build and test
 
@@ -31,23 +53,57 @@ Docker volume `dsl-work` (case-sensitive), or in `$WORKVOL` if set.
 
 ```bash
 ./toolchain.sh            # crosstool-ng toolchain, once (about 15-30 min)
-PREPARE_ONLY=1 ./build.sh # fetch and patch Linux 7.3.9 (./build.sh does a full Phase 0 build)
-./userland.sh             # uClibc (XIP), BusyBox, ROMfs
+PREPARE_ONLY=1 ./build.sh # fetch and patch Linux 7.3.9
+./userland.sh             # uClibc (XIP), BusyBox, apps, lwIP + net, ROMfs
 ./boot.sh                 # kernel, DTB, stubs -> out/moose-linux-ds.nds
 ./test-boot.sh            # boot in DeSmuME and check it; exit 0 = pass
 ```
 
-`./emu.sh` boots with periodic screenshots in `out/shots/`; `KEYS="6:x"` taps
-buttons. In this desmume-cli build only `x` (A) and `z` (B) arrive as
-themselves; the boot test drives the other buttons with `padtest`, which
-writes them to the keypad's input device.
+The build downloads Linux, BusyBox, uClibc-ng, lwIP and crosstool-ng from
+their upstream sites.
+
+`./emu.sh` boots with periodic screenshots in `out/shots/`. In this
+desmume-cli build only `x` (A) and `z` (B) arrive as themselves; the boot
+test drives the other buttons with `padtest`, which writes them to the
+keypad's input device. DeSmuME's command-line build can't emulate WiFi, so
+the test only checks that WiFi fails cleanly; the radio is tested on
+hardware.
 
 CI (`.github/workflows/boot-test.yml`) runs the same steps from scratch on
-every push and uploads `out/test/` as an artifact.
+every push and uploads `out/test/` and the built image as an artifact.
 
-## Credits
+## Layout
+
+| Path | What |
+|---|---|
+| `kernel/patches/` | patches on top of Linux 7.3.9, applied in order |
+| `kernel/src/arch/arm/mach-nds/` | machine code: IRQs, timer, keypad, ARM7 link, keyboard, DLDI storage, WiFi; `docker/mkpatch.sh` turns it into patch 0003 |
+| `kernel/configs/`, `kernel/dts/` | config fragments and the device tree |
+| `boot/` | ARM9 boot stub, ARM7 companion firmware (`boot/arm7`, including the WiFi driver), test DLDI driver, `.nds` packer |
+| `userland/apps/` | `desk` and its apps, `draw`, `wifi` |
+| `userland/net/` | `net`: lwIP settings and the DHCP, ping and HTTP client |
+| `userland/` | BusyBox config, uClibc XIP support, test programs |
+| `docker/` | build image and the scripts that run inside it |
+| `emu/` | headless DeSmuME image, screen-to-text decoder, FAT image maker, boot test |
+
+## Documentation
+
+- [`PORT-PLAN.md`](PORT-PLAN.md): the phased plan
+- [`PHASE0-LOG.md`](PHASE0-LOG.md), [`PHASE1-LOG.md`](PHASE1-LOG.md),
+  [`PHASE2-LOG.md`](PHASE2-LOG.md), [`PHASE4-LOG.md`](PHASE4-LOG.md),
+  [`PHASE8-LOG.md`](PHASE8-LOG.md): what was done, what broke, and why
+- [`WIFI-NOTES.md`](WIFI-NOTES.md): the WiFi hardware, design and status
+- [`HARDWARE-TEST.md`](HARDWARE-TEST.md): running and testing on a DS
+
+## License and credits
+
+GPL-2.0 ([`COPYING`](COPYING)), like the kernel it patches. Components
+downloaded at build time keep their own licenses: Linux and BusyBox
+(GPL-2.0), uClibc-ng (LGPL-2.1), lwIP (BSD-3-Clause).
 
 The BusyBox base config, the ROMfs/FLAT approach and the Docker build layout
 follow [Nugget Linux](https://github.com/ActionRetro/nugget-linux) (GPL-2.0).
-Kernel patches are GPL-2.0, like the kernel. The 4x6 glyph table comes from
-the kernel's public-domain `font_mini_4x6.c`.
+The WiFi driver follows GBATEK's hardware documentation and was cross-checked
+against the MIT-licensed [dswifi](https://github.com/blocksds/dswifi) and the
+earlier DSLinux driver. The 4x6 glyph table comes from the kernel's
+public-domain `font_mini_4x6.c`.

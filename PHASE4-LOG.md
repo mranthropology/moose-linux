@@ -47,7 +47,7 @@
 
 ## 2026-12-16: The DSpico reads and writes; a clean power-off
 
-**On Rich's DS Lite with a DSpico and a 256 GB card:**
+**On the test DS Lite with a DSpico and a 256 GB card:**
 - Pico Loader patched its own driver into the stub with no help: `driver "DSpico DLDI" (PICO), 2048 bytes, read/write`.
 - The kernel sized the card from its partition table: 499,744,768 sectors (244,016 MB). It mounted the FAT32 partition: "sd card on /sd: 244135200 KB free".
 - `ls /sd` lists the card (`Games`, `_pico`, `VERSIONS.txt`, `_picoboot.nds`), quickly. A file written with `echo … > /sd/…` and `sync` was on the card when read on a computer.
@@ -73,7 +73,7 @@
 
 ## 2026-12-16: Storage and power-off confirmed on hardware
 
-Rich's DS Lite, DSpico, 256 GB card, build c73fa2f:
+The test DS Lite, DSpico, 256 GB card, build c73fa2f:
 - **Boot:** no pause before "sd card on /sd" (`usefree`).
 - **Memory at the prompt:** 928 KB free, 100 KB cache (was 336 KB free with the FAT scan; 984 KB in the emulator).
 - **Power-off:** `poweroff` switches the DS off. So does desk's OFF button: one tap shows SURE?, the second switches off.

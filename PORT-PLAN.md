@@ -107,7 +107,7 @@ Retargeted 2026-12-15 from the DSi to a DS Lite with a slot-1 flashcart.
 3. ~~**Emulator test:** stylus taps in the harness, checks that touch and X/Y reach Linux.~~ **Done** for touch and the keyboard (14 checks). DeSmuME's CLI never sets the ARM7's X/Y/lid bits, so those wait for hardware.
 4. ~~**On-screen keyboard** on the bottom screen (sub-engine bitmap framebuffer).~~ **Done** (`mach-nds/osk.c`).
 5. ~~**Real hardware:**~~ **Done 2026-12-15:** boots to the prompt from a slot-1 flashcart (`HARDWARE-TEST.md`). The direct-boot `.nds` from the flashcart. A `boot.nds` loader (BlocksDS, progress, decompression) only if the flashcart loader needs one.
-- **Exit:** typing at a shell on a DS Lite. **Met 2026-12-15**: `uname`, `ls`, `top` typed on the on-screen keyboard on Rich's DS Lite. ITCM dependency fixed (stub9 sets the TCMs). Open: X/Y/lid aren't confirmed on hardware yet.
+- **Exit:** typing at a shell on a DS Lite. **Met 2026-12-15**: `uname`, `ls`, `top` typed on the on-screen keyboard on the test DS Lite. ITCM dependency fixed (stub9 sets the TCMs). Open: X/Y/lid aren't confirmed on hardware yet.
 - Deferred: the DSi (`nintendo-dsi.dts`, SCFG, 16 MB) until there's hardware to test on.
 
 ### Phase 3: Memory tuning (the ds-shell variant)
@@ -218,7 +218,7 @@ Revised 2026-12-15 after reading Nugget's `desktop/README.md`, `userland/nugdesk
 
 ### Phase 8 milestones (PDA-style layout, chosen 2026-12-15)
 
-Rich chose a PDA-style layout over Nugget's overlapping windows: the front app full screen on top; launcher, task switcher and keyboard on the bottom. The structure follows NugDesk: one desktop process drawing straight to the screens, apps as separate small programs sending it batched drawing over pipes.
+A PDA-style layout was chosen over Nugget's overlapping windows: the front app full screen on top; launcher, task switcher and keyboard on the bottom. The structure follows NugDesk: one desktop process drawing straight to the screens, apps as separate small programs sending it batched drawing over pipes.
 
 1. ~~**Groundwork.**~~ **Done 2026-12-15**, confirmed on a DS Lite. See `PHASE8-LOG.md`.
    - Both screens can be mapped by programs (`/dev/fb0`, `/dev/fb1`).
