@@ -74,3 +74,11 @@ On Rich's DS Lite:
 - **Boot test:** a check that a button quits `draw` was dropped. Once the test has used mouse taps, DeSmuME stops getting `xdotool` key presses reliably: one run delivered `z` as Select, another delivered nothing. The A-button check works only because it runs before any taps.
 
 **Results:** 19/19 checks pass, three times in a row on the final build, and the heartbeat block is visible in the screenshot. On hardware, the runaway line should be gone. If the freeze stays, the heartbeat and B will tell whether `draw` or the system is stuck.
+
+## 2026-12-15: Freeze persists; diagnostic modes
+
+Second hardware run with the firmware filter: the same runaway line and freeze. **The heartbeat block stopped too**, and `draw` ran fine until the first touch. So `draw` stops running, not just touch input. And because it restores the console on fatal signals, a plain user-mode crash is unlikely. The suspects are a kernel crash (its message can't show while the console is in `KD_GRAPHICS`) or a hang. Plain shell use with the keyboard, without an evdev reader, has never frozen.
+
+New modes, to narrow it down on hardware:
+- `draw -e`: no graphics, console in text mode. Prints each touch change and button event with its event timestamp, and B or Start quits. If touch plus an evdev reader is enough to hang, any oops prints on the top screen. Checked in DeSmuME: two taps printed as `pen 1 at 60,30` / `pen 0 at 60,30` and so on.
+- `draw -n`: full graphics and touch reading, but nothing is drawn on touch (the heartbeat still runs). This separates drawing from input.

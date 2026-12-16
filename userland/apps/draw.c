@@ -15,6 +15,10 @@
  * keyboard come back, and a summary is printed. The last touch reports go
  * to /tmp/draw.log.
  *
+ * Diagnostic modes, for a freeze seen on hardware:
+ *   draw -e   no graphics: print touch and button events on the console
+ *   draw -n   take over the screens and read touch, but draw nothing on it
+ *
  * A white block in the top-left corner steps every quarter second while
  * draw is running: if it stops, draw is stuck; if it keeps going but the
  * stylus does nothing, touch reports have stopped arriving.
@@ -243,6 +247,55 @@ static int find_input(const char *want)
 	return -1;
 }
 
+/* draw -e: touch and button events as text, console left in text mode */
+static int events_only(int touch, int keys)
+{
+	struct input_event ev[16];
+	struct pollfd pfd[2] = { { touch, POLLIN, 0 }, { keys, POLLIN, 0 } };
+	int x = -1, y = -1, pen = -1, px = -2, py = -2, ppen = -2, n, i, j;
+
+	printf("draw -e: touch above the keyboard; B or Start quits\n");
+	for (;;) {
+		if (poll(pfd, keys < 0 ? 1 : 2, 1000) <= 0)
+			continue;
+		for (j = 0; j < 2; j++) {
+			if (pfd[j].fd < 0 || !(pfd[j].revents & POLLIN))
+				continue;
+			n = read(pfd[j].fd, ev, sizeof(ev));
+			for (i = 0; i < n / (int)sizeof(ev[0]); i++) {
+				struct input_event *e = &ev[i];
+
+				if (j == 1 && e->type == EV_KEY) {
+					printf("%d.%03d key %d %d\n",
+					       (int)e->input_event_sec % 1000,
+					       (int)e->input_event_usec / 1000,
+					       e->code, e->value);
+					if (e->value == 1 && (e->code == KEY_BACKSPACE ||
+							      e->code == KEY_ESC))
+						return 0;
+					continue;
+				}
+				if (e->type == EV_ABS && e->code == ABS_X)
+					x = e->value;
+				else if (e->type == EV_ABS && e->code == ABS_Y)
+					y = e->value;
+				else if (e->type == EV_KEY && e->code == BTN_TOUCH)
+					pen = e->value;
+				else if (e->type == EV_SYN &&
+					 (x != px || y != py || pen != ppen)) {
+					printf("%d.%03d pen %d at %d,%d\n",
+					       (int)e->input_event_sec % 1000,
+					       (int)e->input_event_usec / 1000,
+					       pen, x, y);
+					px = x;
+					py = y;
+					ppen = pen;
+				}
+			}
+		}
+	}
+}
+
 int main(int argc, char **argv)
 {
 	struct fb_var_screeninfo var0, var1;
@@ -258,8 +311,17 @@ int main(int argc, char **argv)
 	size_t top_len;
 	time_t end;
 
-	if (argc == 3 && !strcmp(argv[1], "-t"))
-		secs = atoi(argv[2]);
+	int nodraw = 0;
+
+	for (i = 1; i < argc; i++) {
+		if (!strcmp(argv[i], "-t") && i + 1 < argc)
+			secs = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "-n"))
+			nodraw = 1;
+		else if (!strcmp(argv[i], "-e"))
+			return events_only(find_input("nds-arm7"),
+					   find_input("nds-keypad"));
+	}
 	top = map_fb("/dev/fb0", &fb0, &top_row, &top_len, &var0);
 	bot = map_fb("/dev/fb1", &fb1, &bot_row, &bot_len, &var1);
 	pfd[0].fd = find_input("nds-arm7");
@@ -330,7 +392,7 @@ int main(int argc, char **argv)
 				how = "tap";
 				goto done;
 			}
-			if (pen) {
+			if (pen && !nodraw) {
 				if (was) {
 					bot_line(lx, ly, x, y, C_PEN);
 				} else {
