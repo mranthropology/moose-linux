@@ -11,7 +11,14 @@ CROSS=${GCC%gcc}
 FLTHDR=$(ls $W/x-tools/*/bin/*flthdr | head -1)
 echo "toolchain: $CROSS"
 mkdir -p $W/src
-[ -f $W/src/busybox-$BB_VER.tar.bz2 ] || wget -q -O $W/src/busybox-$BB_VER.tar.bz2 https://busybox.net/downloads/busybox-$BB_VER.tar.bz2
+# fetch FILE URL: retries with a timeout, and only keeps a complete download
+# (a CI run once sat in wget for 47 minutes and then failed).
+fetch() {
+	[ -s "$1" ] && return 0
+	wget -q --tries=5 --timeout=30 --waitretry=10 -O "$1.part" "$2" && mv "$1.part" "$1" ||
+		{ rm -f "$1.part"; echo "FAIL: download $2"; exit 1; }
+}
+fetch $W/src/busybox-$BB_VER.tar.bz2 https://busybox.net/downloads/busybox-$BB_VER.tar.bz2
 rm -rf $W/busybox && mkdir -p $W/busybox && cd $W/busybox
 tar xf $W/src/busybox-$BB_VER.tar.bz2 && cd busybox-$BB_VER
 SYSROOT=$W/sysroot-xip   # docker/build-uclibc.sh: uClibc for XIP (GOT at r10)
@@ -62,7 +69,7 @@ ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt 
 # on the DS) instead of the ROMfs, which stays in RAM all the time.
 LWIP=STABLE-2_2_1_RELEASE
 LWIP_SHA=ce0b7461c0ad9602c376f0bf07c5eb7253b48c7bf66f011c6bf3e2a96731c539
-[ -f $W/src/lwip-$LWIP.tar.gz ] || wget -q -O $W/src/lwip-$LWIP.tar.gz https://github.com/lwip-tcpip/lwip/archive/refs/tags/$LWIP.tar.gz
+fetch $W/src/lwip-$LWIP.tar.gz https://github.com/lwip-tcpip/lwip/archive/refs/tags/$LWIP.tar.gz
 echo "$LWIP_SHA  $W/src/lwip-$LWIP.tar.gz" | sha256sum -c --quiet || { echo "FAIL: lwIP checksum"; rm -f $W/src/lwip-$LWIP.tar.gz; exit 1; }
 rm -rf $W/lwip /out/sd && mkdir -p $W/lwip /out/sd/moose/opt/bin && tar -C $W/lwip --strip-components=1 -xzf $W/src/lwip-$LWIP.tar.gz
 L=$W/lwip/src
