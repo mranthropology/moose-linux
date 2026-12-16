@@ -11,7 +11,7 @@
 - Emulator: DeSmuME's WiFi is off, so the radio "comes up" with no beacons and the scan reports 0 networks; boottest checks that it answers and that everything after still works. Free at boot: 964 KB.
 - Unverified until hardware: the type 3 init and channel tables, `W_MODE_WEP = 0x0a`, the RX filter 0x0181/0x000b, the RSSI byte. The type 2 (original DS) branch can't be tested here (Rich has a DS Lite).
 
-**Milestone 2 (2026-12-16): written, emulator-tested only where it can be.**
+**Milestone 2 (2026-12-16): confirmed on Rich's DS Lite.** After one fix (the ARM7 dispatcher didn't pass JOIN/LEAVE on to wifi.c: "no answer from the ARM7 (-110)"), `wifi join` joined Rich's open network, `net up` got an address by DHCP, and `net ping` reached Google by name, so transmit, the 0x0581 filter, DNS and both rings work on hardware.
 - ARM7 v5: open-system authentication and association (4 tries, ~250 ms apart; rates IE 1/2 basic plus 5.5/11, as BlocksDS does, since APs reject b-only-1/2 clients), management frames from the joined BSSID (auth/assoc responses, deauth/disassoc -> "lost"), RX filter 0x0581 once joining. Data: From-DS frames with LLC/SNAP become Ethernet in an RX slot; Ethernet frames from a TX slot go out To-DS at 2 Mbit/s from MAC RAM offset 0 (LOC3).
 - Rings: 5 RX and 2 TX slots of 1536 bytes in main RAM (made at the first join, ~12 KB). Length written last hands a slot over; the ARM9 writes back/invalidates around each handover; FIFO "RING" hints, plus a 20 ms recheck.
 - Kernel: /dev/wifi `join NAME` (scans, picks the strongest AP with that name, refuses encrypted ones), `leave`; /dev/wifinet: one Ethernet frame per read/write, poll(), one opener.
