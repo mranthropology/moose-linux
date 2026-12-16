@@ -4,7 +4,7 @@
 
 **Milestones:** 1. the radio starts and scans (`wifi scan`); 2. join, DHCP, ping (lwIP); 3. wget, then the browser and IRC.
 
-**Milestone 1 status (2026-12-16): written, emulator-safe, not yet run on hardware.**
+**Milestone 1 status (2026-12-16): confirmed on Rich's DS Lite.** `wifi scan` listed the networks in range; `wifi` showed `radio: on, RF type 3` and the DS's MAC address. So the type 3 power-up, channel tables and receive ring work on hardware.
 - ARM7 (`boot/arm7/wifi.c`, protocol v4): reads the flash's WiFi data, powers the chip up (RF types 2 and 3), sets up the receive ring, and scans passively: about 200 ms a channel on the channels the flash enables, recording beacons heard on their own channel (BSSID, channel, raw RSSI, capability, SSID). The scan is stepped once a frame and the ring is drained while the main loop waits for vblank, so input keeps working. Every chip busy-wait has a limit and turns into an error code.
 - Kernel (`mach-nds/wifi.c`): `/dev/wifi`, text commands `scan` and `status`. Its ~3 KB of buffers are made on first use.
 - `wifi` command (5 KB, no stdio: stdio made it 23 KB, all of it in RAM).
