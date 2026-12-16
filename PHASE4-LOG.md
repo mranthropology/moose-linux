@@ -70,3 +70,13 @@
 **DeSmuME detail:** it writes the card image through a stdio buffer and holds the last write until its next access to the card. Reading the sector back pushes the clean mark out to the image.
 
 **Boot test: 38 checks, all passing.** New: `poweroff`. The shell types `poweroff`; the card image reads "dirty" while mounted and "clean" afterwards (`fatimg.py dirty`); DeSmuME logs "SYSTEM POWERED OFF VIA ARM7 SPI POWER DEVICE". `arm7-link` now expects protocol v3. desk's OFF button isn't driven by the test; it goes the same way as `poweroff` (SIGUSR2 to init).
+
+## 2026-12-16: Storage and power-off confirmed on hardware
+
+Rich's DS Lite, DSpico, 256 GB card, build c73fa2f:
+- **Boot:** no pause before "sd card on /sd" (`usefree`).
+- **Memory at the prompt:** 928 KB free, 100 KB cache (was 336 KB free with the FAT scan; 984 KB in the emulator).
+- **Power-off:** `poweroff` switches the DS off. So does desk's OFF button: one tap shows SURE?, the second switches off.
+- **Clean unmount:** on the next boot the "Volume was not properly unmounted" warning is gone.
+
+Phase 4's DS storage is done: the SD card reads, writes and unmounts cleanly. Open: `/home` and `/opt` on the card for user data and packages.
