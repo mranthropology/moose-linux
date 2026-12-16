@@ -225,6 +225,7 @@ Rich chose a PDA-style layout over Nugget's overlapping windows: the front app f
    - Touch, keys and lid are readable through `/dev/input/event*`.
    - `/bin/draw` exercises all of it.
 2. ~~**Desktop core:**~~ **Done 2026-12-15** (`/bin/desk`), confirmed on a DS Lite. Launcher on the bottom screen, full-screen apps on top, terminals on ptys, task switching, an Info page. See `PHASE8-LOG.md`.
-3. **SDK and apps:** mostly done 2026-12-16 in DeSmuME; hardware pending. See `PHASE8-LOG.md`.
+3. **SDK and apps:** done 2026-12-16 in DeSmuME; hardware pending. See `PHASE8-LOG.md`.
    - Done: the app protocol and library (`userland/sdk`), `sysmon`, the game `worm`, scripted input (`desk -s`, `desktest`).
-   - Open: **settings**. What it should control is undecided; most candidates (backlight, clock) need kernel or ARM7 work first.
+   - Done 2026-12-16: **settings** (`setup`): the date and time. The real-time clock reaches Linux through the ARM7 (protocol v2, `rtc0`), and the system time comes from it at boot.
+   - Setting the clock chip can only be checked on hardware: DeSmuME ignores writes to its clock.

@@ -20,7 +20,7 @@
  *
  * Bottom screen:
  *   y   0-23   tabs, one per task: tap to bring it to the front
- *   y  24-71   launcher: +TERM, SYSMON, WORM, CLOSE (front task), QUIT
+ *   y  24-71   launcher: +TERM, SYSMON, WORM, SETUP; CLOSE (front task), QUIT
  *   y  72-191  keyboard, the same layout as the kernel's; Shift and Ctrl
  *              latch for the next key. An app can ask for a touch pad here
  *              instead.
@@ -93,6 +93,7 @@ struct task {
 	int kind;
 	int pid, fd;			/* terminal: pty master; app: drawing pipe */
 	char name[12];
+	const char *path;		/* app: its program */
 	union {
 		struct {		/* terminal */
 			unsigned char ch[ROWS][COLS], fg[ROWS][COLS];
@@ -737,6 +738,11 @@ static void start_app(const char *path)
 	const char *name = strrchr(path, '/') + 1;
 	struct task *t;
 
+	for (slot = 0; slot < MAX_TASKS; slot++)
+		if (tasks[slot].kind == T_APP && !strcmp(tasks[slot].path, path)) {
+			set_front(slot);	/* one of each: bring it forward */
+			return;
+		}
 	if (i < 0)
 		return;
 	for (slot = 0; slot < MAX_TASKS; slot++)
@@ -787,6 +793,7 @@ static void start_app(const char *path)
 	t->ev = ev[1];
 	t->slot = slot;
 	t->input = DK_KEYBOARD;
+	t->path = path;
 	strncpy(t->name, name, 7);
 	app_fill(t, 0, 0, W, H, C_BLACK);
 	set_front(i);
@@ -850,12 +857,12 @@ static void reap(void)
 #define TAB_W	64
 #define TAB_H	24
 #define LAUNCH_Y	24
-#define LAUNCH_H	48
-#define LAUNCHERS	5
+#define LAUNCH_H	48		/* two rows of 24 */
 #define B_PAD		RGB(5, 6, 8)
 
-static const char *const launch[LAUNCHERS] = {
-	"+TERM", "SYSMON", "WORM", "CLOSE", "QUIT"
+/* row 1: four starters, 64 px each; row 2: CLOSE and QUIT, 128 px each */
+static const char *const launch[2][4] = {
+	{ "+TERM", "SYSMON", "WORM", "SETUP" }, { "CLOSE", "QUIT" }
 };
 
 static void draw_tabs(void)
@@ -896,10 +903,10 @@ static void draw_bottom(void)
 
 	bot_fill(0, 0, W, H, B_BG);
 	draw_tabs();
-	for (i = 0; i < LAUNCHERS; i++)
-		bot_button(i * W / LAUNCHERS, LAUNCH_Y,
-			   (i + 1) * W / LAUNCHERS - i * W / LAUNCHERS, LAUNCH_H,
-			   launch[i], i == LAUNCHERS - 1 ? B_QUIT : B_KEY);
+	for (i = 0; i < 4; i++)
+		bot_button(i * 64, LAUNCH_Y, 64, 24, launch[0][i], B_KEY);
+	bot_button(0, LAUNCH_Y + 24, 128, 24, launch[1][0], B_KEY);
+	bot_button(128, LAUNCH_Y + 24, 128, 24, launch[1][1], B_QUIT);
 	pad_shown = -1;
 	draw_input();
 }
@@ -954,14 +961,22 @@ static void send_key(const struct key *k)
 
 static int quit;
 
-static void launcher(int i)
+static void launcher(int x, int y)
 {
-	switch (i) {
+	if (y >= LAUNCH_Y + 24) {
+		if (x < 128) {
+			if (front >= 0)
+				end_task(&tasks[front]);
+		} else {
+			quit = 1;
+		}
+		return;
+	}
+	switch (x / 64) {
 	case 0: start_term(); break;
 	case 1: start_app("/bin/sysmon"); break;
 	case 2: start_app("/bin/worm"); break;
-	case 3: if (front >= 0) end_task(&tasks[front]); break;
-	case 4: quit = 1; break;
+	case 3: start_app("/bin/setup"); break;
 	}
 }
 
@@ -1000,7 +1015,7 @@ static void touch(int pen, int x, int y)
 		return;
 	}
 	if (y < LAUNCH_Y + LAUNCH_H) {
-		launcher(x * LAUNCHERS / W);
+		launcher(x, y);
 		return;
 	}
 	if (pad_shown)

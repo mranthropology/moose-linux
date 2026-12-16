@@ -59,15 +59,16 @@ F=$W/linux-7.3.9/lib/fonts/font_mini_4x6.c
 [ $(grep -c '^\s*0x' /tmp/font4x6.h) = 1536 ] || { echo "FAIL: font4x6.h"; exit 1; }
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -I/tmp $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/desk $U/apps/desk.c
 # desk apps (Phase 8 milestone 3): one multi-call binary on the app library
-# (userland/sdk), no stdio; /bin/sysmon and /bin/worm are links to it
+# (userland/sdk), no stdio; /bin/sysmon, worm and setup are links to it
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/apps $U/apps/bundle/*.c $U/sdk/libdesk.c
-for a in sysmon worm; do ln -sf /bin/apps $R/bin/$a; done
+for a in sysmon worm setup; do ln -sf /bin/apps $R/bin/$a; done
 # desktest: desk driven by a script of input (the boot test runs it). Taps are
-# bottom-screen pixels: launcher buttons at x 25 (+TERM), 76 (SYSMON),
-# 127 (WORM), 178 (CLOSE), 230 (QUIT), y 48; tabs at x 32, 96, 160, 224, y 12.
+# bottom-screen pixels: launcher row 1 at y 36, x 32 (+TERM), 96 (SYSMON),
+# 160 (WORM), 224 (SETUP); row 2 at y 60, x 64 (CLOSE), 192 (QUIT);
+# tabs at x 32, 96, 160, 224, y 12.
 cat > $R/etc/desk.test <<'SCRIPT'
 wait 2500
-tap 127 48
+tap 160 36
 wait 1500
 state
 press a
@@ -77,7 +78,7 @@ wait 400
 press a
 log step worm
 wait 2500
-tap 76 48
+tap 96 36
 wait 3000
 state
 log step sysmon
@@ -92,9 +93,26 @@ tap 96 12
 wait 300
 log step paused
 wait 2500
-tap 178 48
+tap 64 60
 wait 2500
 state
+tap 224 36
+wait 1500
+state
+log step setup
+wait 2500
+press up
+press a
+wait 1000
+log step setyear
+wait 2500
+tap 32 12
+wait 500
+type date; hwclock
+enter
+wait 2000
+log step date
+wait 2500
 quit
 SCRIPT
 ln -sf /bin/desk $R/bin/desktest

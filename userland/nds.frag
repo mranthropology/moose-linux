@@ -10,3 +10,5 @@ CONFIG_EXTRA_CFLAGS="-mcpu=arm946e-s -fno-common -fpic -msingle-pic-base -mpic-r
 CONFIG_EXTRA_LDFLAGS="-specs=/home/build/work/sysroot-xip/usr/lib/xip.specs -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none"
 CONFIG_VI=y
 CONFIG_MORE=y
+# hwclock: read and set the real-time clock (rtc0) from the shell
+CONFIG_HWCLOCK=y

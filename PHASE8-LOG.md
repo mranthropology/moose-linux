@@ -221,3 +221,42 @@ Rich reports that `desk` works on the DS Lite (build 19:43). Milestone 2 is done
 - Apps can't draw on the bottom screen.
 - No app-to-app or file-picking support.
 - The ARM7 firmware build prints an assembler warning ("unterminated string"), which this milestone didn't cause.
+
+## 2026-12-16: Settings: the date and clock (`setup`, `rtc0`)
+
+Rich chose the date and clock as the first setting.
+
+**ARM7 firmware v2** (`boot/arm7`): the DS's clock chip (Seiko S-35180) is wired only to the ARM7.
+- The firmware bit-bangs its 3-wire serial line through the RTC register: the command byte high bit first, data bytes low bit first, as libnds does. At start it puts the chip in 24-hour mode.
+- **The link now runs both ways.** The ARM9 sends `RTC_GET`, or `RTC_DATE` then `RTC_TIME` to set the clock. The ARM7 answers with `DATE` and `TIME` words (BCD), checked once a frame. Protocol in `arm7.h`.
+- **A fix found on the way:** when the FIFO to the ARM9 was full, an input word was dropped but still counted as sent. A lost pen release made the key under it repeat. Changes are now retried until they get through, and clock replies wait for room.
+
+**Kernel** (`mach-nds/arm7.c`):
+- An RTC class driver on the same link: `rtc0`, 2000–2099. Requests time out after 0.5 s.
+- **Setting checks the read-back:** if the chip doesn't hold what was written (±2 s), it returns `-EIO` and logs "clock didn't take the new time".
+- `RTC_HCTOSYS` sets the system time from the clock at boot. Config also adds `RTC_INTF_DEV`; BusyBox gets `hwclock`.
+- **Cost:** the kernel grew 16 KB (`_end` 0x02161c54 → 0x02165c8c). Free at boot is still 1424 KB, about the same.
+- The clock holds local time, as the DS's own settings set it. Linux reads it as UTC, with no time zone configured.
+
+**`setup`** (in the apps bundle):
+- Big digits for the date and time, plus a small line on the 4×6 grid. Left/right choose a field, up/down change it; days are kept valid for the month.
+- A or RET sets the system time (`clock_settime`) and the chip (`RTC_SET_TIME`); B or DEL undoes the edit.
+- The status line says whether the chip took the time.
+- **desk changes:**
+  - The launcher has two rows: `+TERM` `SYSMON` `WORM` `SETUP`, then `CLOSE` `QUIT`.
+  - Tapping an app that's already running brings it forward instead of starting another copy.
+  - Still only two apps at a time (VRAM slots).
+
+**Keyboard repeat delay: 250 → 400 ms** (`osk.c`). The input core's 250 ms doubled emulator taps (`eccho`, `draaw`). That's a stylus held a moment longer than a key press, which also happens with a slow tap on hardware.
+
+**DeSmuME limit:**
+- Its clock ignores date and time writes and always returns the host's time (`rtc.cpp`: the write case stores nothing).
+- So in the emulator, setting the clock moves the system time, the read-back shows the old time, and the driver reports the refusal. The boot test checks exactly that.
+- **Whether the chip really takes the time can only be checked on hardware.**
+
+**Boot test: 33 checks, all passing, three runs in a row.**
+- `arm7-link` (protocol v2);
+- `rtc`: rtc0 registered, and the system clock set from it at boot;
+- `app-setup`: setup shows the boot date;
+- `clock-set`: year up one, then A. `date` shows the new year; `hwclock` and the kernel show the emulator's chip refused it.
+- Screenshot: `out/test/setup-pair.png`.

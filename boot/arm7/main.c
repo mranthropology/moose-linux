@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * ARM7 companion firmware for Moose Linux (mainline), v1.
+ * ARM7 companion firmware for Moose Linux (mainline), v2.
  *
  * The ARM9 runs Linux. Some hardware is wired only to the ARM7: the
  * touchscreen controller (on the SPI bus), the X and Y buttons, the lid
- * switch. This program polls them once a frame and reports changes to
- * the ARM9 over the IPC FIFO (protocol in arm7.h). No IRQs, no libraries.
+ * switch, the real-time clock. This program polls the inputs once a frame
+ * and reports changes to the ARM9 over the IPC FIFO, and answers the
+ * ARM9's clock requests (protocol in arm7.h). No IRQs, no libraries.
  *
  * Register details: GBATEK (problemkaputt.de/gbatek.htm).
  */
@@ -19,10 +20,13 @@
 #define KEYXY		REG16(0x04000136)	/* ARM7 only; bits active low */
 #define IPCFIFOCNT	REG16(0x04000184)
 #define IPCFIFOSEND	REG32(0x04000188)
+#define IPCFIFORECV	REG32(0x04100000)
+#define RTC		(*(volatile uint8_t *)0x04000138)
 #define SPICNT		REG16(0x040001c0)
 #define SPIDATA		REG16(0x040001c2)
 
 #define FIFO_SEND_FULL	(1 << 1)
+#define FIFO_RECV_EMPTY	(1 << 8)
 #define FIFO_SEND_CLEAR	(1 << 3)
 #define FIFO_ERROR	(1 << 14)
 #define FIFO_ENABLE	(1 << 15)
@@ -43,6 +47,25 @@
 #define KEYXY_HINGE	(1 << 7)	/* 1 = lid closed */
 
 /* no$gba-style debug message (DeSmuME prints it to stdout) */
+/*
+ * The real-time clock (Seiko S-35180): a 3-wire serial line, bit-banged
+ * through the RTC register. Low bits are the lines (data, clock, select),
+ * bits 4-6 make each an output. A command byte goes out high bit first,
+ * then data bytes low bit first. Commands: 0110 + register (3 bits) +
+ * read flag. Registers: 0 status 1, 2 date and time (7 BCD bytes: year,
+ * month, day, weekday, hour, minute, second).
+ */
+#define RTC_SIO		(1 << 0)
+#define RTC_SCK		(1 << 1)
+#define RTC_CS		(1 << 2)
+#define RTC_SIO_OUT	(1 << 4)
+#define RTC_SCK_OUT	(1 << 5)
+#define RTC_CS_OUT	(1 << 6)
+#define RTC_CMD(reg, rd)	(0x60 | (reg) << 1 | (rd))
+#define RTC_STATUS1	0
+#define RTC_DATETIME	2
+#define RTC_24H		(1 << 1)	/* status 1: 24-hour mode */
+
 #define NOCASH(s) asm volatile("mov r12, r12\n\tb 1f\n\t.hword 0x6464, 0\n\t" \
 			       ".asciz \"" s "\"\n\t.balign 4\n1:" ::: "r12")
 
@@ -71,10 +94,69 @@ static uint32_t tsc_read(uint8_t cmd)
 	return v & 0xfff;
 }
 
-static void fifo_send(uint32_t w)
+static void rtc_delay(void)
 {
-	if (!(IPCFIFOCNT & FIFO_SEND_FULL))
-		IPCFIFOSEND = w;
+	volatile int i;
+
+	for (i = 0; i < 24; i++)	/* a few microseconds per half-clock */
+		;
+}
+
+static void rtc_bit_out(int b)
+{
+	RTC = RTC_CS_OUT | RTC_CS | RTC_SCK_OUT | RTC_SIO_OUT | b;
+	rtc_delay();
+	RTC = RTC_CS_OUT | RTC_CS | RTC_SCK_OUT | RTC_SCK | RTC_SIO_OUT | b;
+	rtc_delay();
+}
+
+/* one transfer: command, n bytes out (write) or in (read) */
+static void rtc_xfer(uint8_t cmd, uint8_t *data, int n)
+{
+	int i, b;
+
+	RTC = RTC_CS_OUT | RTC_SCK_OUT | RTC_SCK | RTC_SIO_OUT | RTC_SIO;
+	rtc_delay();
+	RTC = RTC_CS_OUT | RTC_CS | RTC_SCK_OUT | RTC_SCK | RTC_SIO_OUT | RTC_SIO;
+	rtc_delay();
+	for (b = 7; b >= 0; b--)
+		rtc_bit_out(cmd >> b & 1);
+	for (i = 0; i < n; i++) {
+		if (cmd & 1) {
+			data[i] = 0;
+			for (b = 0; b < 8; b++) {
+				RTC = RTC_CS_OUT | RTC_CS | RTC_SCK_OUT;
+				rtc_delay();
+				RTC = RTC_CS_OUT | RTC_CS | RTC_SCK_OUT | RTC_SCK;
+				rtc_delay();
+				if (RTC & RTC_SIO)
+					data[i] |= 1 << b;
+			}
+		} else {
+			for (b = 0; b < 8; b++)
+				rtc_bit_out(data[i] >> b & 1);
+		}
+	}
+	RTC = RTC_CS_OUT | RTC_SCK_OUT | RTC_SCK;
+	rtc_delay();
+}
+
+/* 1 if sent; 0 if the FIFO is full (the ARM9 hasn't drained it) */
+static int fifo_send(uint32_t w)
+{
+	if (IPCFIFOCNT & FIFO_SEND_FULL)
+		return 0;
+	IPCFIFOSEND = w;
+	return 1;
+}
+
+/* for replies the ARM9 is waiting for: wait a little for room */
+static void fifo_reply(uint32_t w)
+{
+	int i;
+
+	for (i = 0; i < 100000 && !fifo_send(w); i++)
+		;
 }
 
 static void wait_vblank(void)
@@ -113,20 +195,69 @@ static uint32_t tsc_sample(void)
 	return NDS_IN_PEN | (y2 << 12) | x2;
 }
 
+/* Read the clock and send DATE and TIME. The hour's bit 6 is a PM flag
+ * (set from 12:00 in 24-hour mode too): masked off. */
+static void rtc_report(void)
+{
+	uint8_t t[7];
+
+	rtc_xfer(RTC_CMD(RTC_DATETIME, 1), t, 7);
+	fifo_reply(NDS_MSG(NDS_MSG_DATE) | (t[3] & 7) << 24 | t[0] << 16 |
+		  (t[1] & 0x1f) << 8 | (t[2] & 0x3f));
+	fifo_reply(NDS_MSG(NDS_MSG_TIME) | (t[4] & 0x3f) << 16 |
+		  (t[5] & 0x7f) << 8 | (t[6] & 0x7f));
+}
+
+static void rtc_request(uint32_t w)
+{
+	static uint32_t date;
+	uint8_t t[7];
+	int hour;
+
+	switch (NDS_MSG_TYPE(w)) {
+	case NDS_REQ_RTC_GET:
+		rtc_report();
+		break;
+	case NDS_REQ_RTC_DATE:
+		date = w;
+		break;
+	case NDS_REQ_RTC_TIME:
+		hour = w >> 16 & 0x3f;
+		t[0] = date >> 16;
+		t[1] = date >> 8;
+		t[2] = date;
+		t[3] = date >> 24 & 7;
+		t[4] = hour | (hour >= 0x12 ? 0x40 : 0);	/* BCD 12+: PM */
+		t[5] = w >> 8;
+		t[6] = w;
+		rtc_xfer(RTC_CMD(RTC_DATETIME, 0), t, 7);
+		rtc_report();
+		break;
+	}
+}
+
 int main(void)
 {
 	uint32_t last = 0, held = 0, sent = 0;
+	uint8_t status;
 	int up = 0;
 
 	IPCFIFOCNT = FIFO_ENABLE | FIFO_SEND_CLEAR | FIFO_ERROR;
+	rtc_xfer(RTC_CMD(RTC_STATUS1, 1), &status, 1);
+	if (!(status & RTC_24H)) {		/* hours 0-23, please */
+		status = (status & 0x0c) | RTC_24H;
+		rtc_xfer(RTC_CMD(RTC_STATUS1, 0), &status, 1);
+	}
 	fifo_send(NDS_MSG(NDS_MSG_HELLO) | NDS_ARM7_PROTO_VERSION);
-	NOCASH("arm7: firmware v1 running\n");
+	NOCASH("arm7: firmware v2 running\n");
 
 	for (;;) {
 		uint16_t k;
 		uint32_t w = NDS_MSG(NDS_MSG_INPUT);
 
 		wait_vblank();
+		while (!(IPCFIFOCNT & FIFO_RECV_EMPTY))
+			rtc_request(IPCFIFORECV);
 		k = KEYXY;
 		if (!(k & KEYXY_X))
 			w |= NDS_IN_X;
@@ -167,9 +298,9 @@ int main(void)
 		} else {
 			sent = 0;
 		}
-		if (w != last) {
-			fifo_send(w);
+		/* a dropped word would lose a state change (a pen release, and
+		 * the key under it repeats): only count it once it's sent */
+		if (w != last && fifo_send(w))
 			last = w;
-		}
 	}
 }

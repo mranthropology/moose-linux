@@ -49,6 +49,10 @@ Type `desk` and press `RET`.
   3. Tap **INFO**: memory and the running tasks.
   4. **CLOSE** ends the front task. **QUIT** ends the desktop and brings the console back.
 5. Tap **SYSMON**: CPU and memory graphs, and each process with its RAM. Tap **WORM**: steer with the D-pad or by tapping the touch pad on the side you want to turn to; A starts and pauses. Switch tabs mid-game and come back: worm pauses itself.
+6. **The clock:** run `date` at the console. It should show the time your DS's own settings hold, not 2000. In desk, tap **SETUP**:
+   - D-pad left/right (or the keyboard's arrow keys) choose a field, up/down change it, A or RET sets it.
+   - It should say "Clock set". If it says "the clock chip refused it", report that.
+   - Then switch the DS off and on and run `date` again: the new time should have stuck. `hwclock` reads the clock chip directly.
 - Two apps can run at once (their pictures live in spare video memory); a third button press is ignored.
 - The buttons type into the front terminal: A Enter, B Backspace, Start Esc, Select Tab, the D-pad arrows, X space, Y `/`. L and R latch Shift and Ctrl.
 

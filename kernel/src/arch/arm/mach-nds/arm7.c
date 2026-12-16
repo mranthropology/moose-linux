@@ -1,29 +1,42 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Nintendo DS: link to the ARM7 companion firmware over the IPC FIFO, and
- * the input it reports (touchscreen, X/Y buttons, lid switch).
+ * Nintendo DS: link to the ARM7 companion firmware over the IPC FIFO, the
+ * input it reports (touchscreen, X/Y buttons, lid switch), and the
+ * real-time clock it reads and sets for us (rtc0).
  *
  * The touchscreen controller, X/Y and the hinge switch are wired only to
  * the ARM7. Its firmware (boot/arm7 in the Moose Linux tree) polls them once a
- * frame and sends one 32-bit word per change. Protocol v1, bits 31:28 type:
+ * frame and sends one 32-bit word per change. Protocol v2, bits 31:28 type:
  *   HELLO  0x1  [15:0] protocol version
  *   INPUT  0x2  [24] X  [25] Y  [26] pen down  [27] lid closed
  *               [11:0] touch ADC x, [23:12] touch ADC y
+ *   DATE   0x3  [23:16] year 00-99 [15:8] month [7:0] day (BCD), [26:24] weekday
+ *   TIME   0x4  [23:16] hour [15:8] minute [7:0] second (BCD)
+ * and takes requests: RTC_GET 0x3; RTC_DATE 0x4 then RTC_TIME 0x5 to set
+ * the clock (DATE's and TIME's layouts). Both answer with DATE and TIME.
  * Keep in step with boot/arm7/arm7.h.
+ *
+ * The clock holds local time, as the DS's own settings set it; Linux
+ * reads it as UTC, so with no time zone configured the two agree.
  *
  * Touch ADC values become pixels with the calibration the firmware user
  * settings hold; the boot loader leaves a copy in main RAM (0x027ffc80).
  */
+#include <linux/bcd.h>
+#include <linux/completion.h>
+#include <linux/delay.h>
 #include <linux/input.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/minmax.h>
 #include <linux/mod_devicetable.h>
 #include <linux/platform_device.h>
+#include <linux/rtc.h>
 
 #include "nds.h"
 
 #define IPCFIFOCNT		0x04
+#define  FIFO_SEND_FULL		BIT(1)
 #define  FIFO_SEND_CLEAR	BIT(3)
 #define  FIFO_RECV_EMPTY	BIT(8)
 #define  FIFO_RECV_IRQ		BIT(10)
@@ -33,6 +46,12 @@
 #define MSG_TYPE(w)		((w) >> 28)
 #define MSG_HELLO		0x1
 #define MSG_INPUT		0x2
+#define MSG_DATE		0x3
+#define MSG_TIME		0x4
+#define REQ_RTC_GET		0x3
+#define REQ_RTC_DATE		0x4
+#define REQ_RTC_TIME		0x5
+#define IPCFIFOSEND		0x08
 #define IN_X			BIT(24)
 #define IN_Y			BIT(25)
 #define IN_PEN			BIT(26)
@@ -66,6 +85,8 @@ struct nds_arm7 {
 	struct nds_cal cal;
 	struct nds_osk *osk;
 	bool pen;
+	struct completion rtc_done;
+	u32 rtc_date, rtc_time;
 };
 
 /* The firmware stores the calibration points' screen positions 1-based. */
@@ -121,6 +142,13 @@ static irqreturn_t nds_arm7_irq(int irq, void *data)
 		case MSG_INPUT:
 			nds_arm7_input(a, w);
 			break;
+		case MSG_DATE:
+			a->rtc_date = w;
+			break;
+		case MSG_TIME:
+			a->rtc_time = w;
+			complete(&a->rtc_done);
+			break;
 		default:
 			dev_warn_ratelimited(a->dev, "unknown message %08x\n", w);
 		}
@@ -129,6 +157,104 @@ static irqreturn_t nds_arm7_irq(int irq, void *data)
 		writew(FIFO_ENABLE | FIFO_RECV_IRQ | FIFO_ERROR,
 		       a->ipc + IPCFIFOCNT);
 	return IRQ_HANDLED;
+}
+
+/* ---- real-time clock ---- */
+
+static int nds_rtc_send(struct nds_arm7 *a, u32 w)
+{
+	int i;
+
+	for (i = 0; readw(a->ipc + IPCFIFOCNT) & FIFO_SEND_FULL; i++) {
+		if (i > 1000)
+			return -EIO;
+		udelay(10);
+	}
+	writel(w, a->ipc + IPCFIFOSEND);
+	return 0;
+}
+
+/* send the request words, wait for DATE and TIME back (rtc core serialises us) */
+static int nds_rtc_ask(struct nds_arm7 *a, const u32 *w, int n,
+		       struct rtc_time *tm)
+{
+	u32 d, t;
+	int i, err;
+
+	reinit_completion(&a->rtc_done);
+	for (i = 0; i < n; i++) {
+		err = nds_rtc_send(a, w[i]);
+		if (err)
+			return err;
+	}
+	if (!wait_for_completion_timeout(&a->rtc_done, HZ / 2))
+		return -ETIMEDOUT;	/* an ARM7 firmware older than v2 */
+	d = a->rtc_date;
+	t = a->rtc_time;
+	tm->tm_year = bcd2bin(d >> 16 & 0xff) + 100;	/* 2000-2099 */
+	tm->tm_mon = bcd2bin(d >> 8 & 0x1f) - 1;
+	tm->tm_mday = bcd2bin(d & 0x3f);
+	tm->tm_wday = d >> 24 & 7;
+	tm->tm_hour = bcd2bin(t >> 16 & 0x3f);
+	tm->tm_min = bcd2bin(t >> 8 & 0x7f);
+	tm->tm_sec = bcd2bin(t & 0x7f);
+	return rtc_valid_tm(tm);
+}
+
+static int nds_rtc_read_time(struct device *dev, struct rtc_time *tm)
+{
+	u32 w = (u32)REQ_RTC_GET << 28;
+
+	return nds_rtc_ask(dev_get_drvdata(dev), &w, 1, tm);
+}
+
+static int nds_rtc_set_time(struct device *dev, struct rtc_time *tm)
+{
+	struct rtc_time back;
+	time64_t diff;
+	u32 w[2];
+	int err;
+
+	if (tm->tm_year < 100 || tm->tm_year > 199)
+		return -EINVAL;		/* the clock holds 2000-2099 */
+	w[0] = (u32)REQ_RTC_DATE << 28 | (tm->tm_wday & 7) << 24 |
+	       bin2bcd(tm->tm_year - 100) << 16 | bin2bcd(tm->tm_mon + 1) << 8 |
+	       bin2bcd(tm->tm_mday);
+	w[1] = (u32)REQ_RTC_TIME << 28 | bin2bcd(tm->tm_hour) << 16 |
+	       bin2bcd(tm->tm_min) << 8 | bin2bcd(tm->tm_sec);
+	err = nds_rtc_ask(dev_get_drvdata(dev), w, 2, &back);
+	if (err)
+		return err;
+	/* the ARM7 read it back: it must hold what we wrote (DeSmuME doesn't) */
+	diff = rtc_tm_to_time64(&back) - rtc_tm_to_time64(tm);
+	if (diff < 0 || diff > 2) {
+		dev_warn(dev, "clock didn't take the new time (reads %ptR)\n", &back);
+		return -EIO;
+	}
+	return 0;
+}
+
+static const struct rtc_class_ops nds_rtc_ops = {
+	.read_time = nds_rtc_read_time,
+	.set_time = nds_rtc_set_time,
+};
+
+static void nds_rtc_register(struct nds_arm7 *a)
+{
+	struct rtc_device *rtc;
+	int err;
+
+	if (!IS_ENABLED(CONFIG_RTC_CLASS))
+		return;
+	rtc = devm_rtc_allocate_device(a->dev);
+	if (IS_ERR(rtc))
+		return;
+	rtc->ops = &nds_rtc_ops;
+	rtc->range_min = RTC_TIMESTAMP_BEGIN_2000;
+	rtc->range_max = RTC_TIMESTAMP_END_2099;
+	err = devm_rtc_register_device(rtc);
+	if (err)
+		dev_warn(a->dev, "no real-time clock: %d\n", err);
 }
 
 static void nds_arm7_read_cal(struct nds_arm7 *a, void __iomem *us)
@@ -167,6 +293,8 @@ static int nds_arm7_probe(struct platform_device *pdev)
 	if (!a)
 		return -ENOMEM;
 	a->dev = dev;
+	init_completion(&a->rtc_done);
+	platform_set_drvdata(pdev, a);
 	a->ipc = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(a->ipc))
 		return PTR_ERR(a->ipc);
@@ -210,6 +338,7 @@ static int nds_arm7_probe(struct platform_device *pdev)
 	/* Enable our end; the receive IRQ drains what the ARM7 queued. */
 	writew(FIFO_ENABLE | FIFO_RECV_IRQ | FIFO_ERROR | FIFO_SEND_CLEAR,
 	       a->ipc + IPCFIFOCNT);
+	nds_rtc_register(a);
 	return 0;
 }
 

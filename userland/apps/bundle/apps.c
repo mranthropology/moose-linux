@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * apps: the bundled desk apps in one multi-call binary (Nugget's rule).
- * /bin/sysmon and /bin/worm are links to it; argv[0] picks the app. The
+ * /bin/sysmon, /bin/worm and /bin/setup are links to it; argv[0] picks the app. The
  * code runs in place from ROM, so each app costs only its data, bss and
  * stack in RAM.
  */
@@ -9,6 +9,7 @@
 
 int sysmon_main(void);
 int worm_main(void);
+int setup_main(void);
 
 static int named(const char *path, const char *name)
 {
@@ -30,5 +31,7 @@ int main(int argc, char **argv)
 		return sysmon_main();
 	if (named(me, "worm"))
 		return worm_main();
+	if (named(me, "setup"))
+		return setup_main();
 	return 1;
 }

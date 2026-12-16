@@ -401,6 +401,9 @@ struct nds_osk *nds_osk_probe(struct platform_device *pdev)
 	err = input_register_device(o->input);
 	if (err)
 		return ERR_PTR(err);
+	/* a stylus tap lasts longer than a key press: 400 ms before a held
+	 * key repeats, not the input core's 250 (taps came out doubled) */
+	o->input->rep[REP_DELAY] = 400;
 	dev_info(dev, "on-screen keyboard on the bottom screen\n");
 	err = osk_fb_register(pdev, o);
 	if (err)

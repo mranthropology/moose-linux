@@ -30,7 +30,7 @@ press() {
   xdotool keydown "$1"; sleep 0.15; xdotool keyup "$1"
 }
 # tap X Y: stylus tap at bottom-screen pixel X,Y (bottom screen is below the top).
-# Held 0.1 s: well under the 250 ms key-repeat delay, with the ARM7 firmware
+# Held 0.1 s: well under the 400 ms key-repeat delay, with the ARM7 firmware
 # adding ~33 ms to a release.
 tap() {
   xdotool windowfocus "$(xdotool search --name . 2>/dev/null | tail -1)" 2>/dev/null
@@ -139,10 +139,10 @@ ECHO_TWO="72,108 88,156 128,132 168,108 96,180 104,108 56,108 168,108 236,132"
 if [ $booted = 0 ]; then
   taps 80,132 72,108 64,132 160,132 236,132	# d e s k RET
   sleep 4; taps $ECHO_HI; sleep 2; screen desk1
-  tap 32 48; sleep 3; taps $ECHO_TWO; sleep 2; screen desk2	# +TERM
+  tap 32 36; sleep 3; taps $ECHO_TWO; sleep 2; screen desk2	# +TERM
   tap 32 12; sleep 2; screen desk3; both deskterm	# tab "sh 1"
-  tap 76 48; sleep 3; screen desk4; both desk	# SYSMON
-  tap 230 48; sleep 3; screen desk5				# QUIT
+  tap 96 36; sleep 3; screen desk4; both desk	# SYSMON
+  tap 192 60; sleep 3; screen desk5				# QUIT
 fi
 # 7. desk apps (Phase 8 milestone 3), driven by desk's script mode
 #    (/etc/desk.test): worm on the touch pad, sysmon, switching, CLOSE
@@ -151,14 +151,17 @@ if [ $booted = 0 ]; then
   waitlog 'desk: step worm' 20 && { screen worm; both wormpair; }
   waitlog 'desk: step sysmon' && screen sysmon
   waitlog 'desk: step paused' && screen paused
-  waitlog 'desk: front=sysmon tasks=sh 1,sysmon,$' 10
-  sleep 4; screen desk6
+  waitlog 'desk: step setup' 15 && { screen setup; both setuppair; }
+  waitlog 'desk: step setyear' && screen setyear
+  waitlog 'desk: step date' && screen date
+  waitlog 'back to the keyboard' 10
+  sleep 3; screen desk6
 fi
 # 3. Debug channel: kernel messages reach the host without the screen
 grep -vE '^(ALSA lib|Failed to Initialize|Microphone init|DeSmuME [0-9]|/usr/games)' $T/emu.log > $T/kernel.log
 grep -q 'Linux version 7' $T/kernel.log; check debug-log $? "$(grep -c . $T/kernel.log) lines in kernel.log"
 ! grep -qE 'Kernel panic|Oops|Unable to handle|BUG:' $T/kernel.log; check no-panic-log $? ""
-grep -q 'ARM7 firmware up, protocol v1' $T/kernel.log; check arm7-link $? "$(grep -o 'protocol v[0-9]*' $T/kernel.log | head -1)"
+grep -q 'ARM7 firmware up, protocol v2' $T/kernel.log; check arm7-link $? "$(grep -o 'protocol v[0-9]*' $T/kernel.log | head -1)"
 pens=$(sed -n 's/.*pen down at \([0-9]*\),\([0-9]*\).*/\1 \2/p' $T/kernel.log | head -2 | tr '\n' ' ')
 echo "$pens" | awk '{ok = NF == 4 && ($1-100)^2 <= 4 && ($2-50)^2 <= 4 && ($3-200)^2 <= 4 && ($4-60)^2 <= 4; exit !ok}'
 check touch $? "taps at 100,50 and 200,60 read as: ${pens:-none}"
@@ -191,6 +194,18 @@ grep -q 'paused' $T/worm.txt 2>/dev/null && grep -q 'paused' $T/paused.txt && [ 
 check app-switch $? "worm moved on ($moved px changed) and paused itself in the back"
 grep -q 'desk: front=sysmon tasks=sh 1,sysmon,$' $T/kernel.log
 check app-close $? "CLOSE ended worm: $(grep -o 'desk: front=.*' $T/kernel.log | tail -1)"
+# the real-time clock: read at boot through the ARM7, then set from setup
+y0=$(sed -n 's/.*setting system clock to \(20[0-9][0-9]\)-.*/\1/p' $T/kernel.log | head -1)
+grep -q 'registered as rtc0' $T/kernel.log && [ -n "$y0" ]
+check rtc $? "rtc0 via the ARM7; system clock from it at boot: $(grep -o 'setting system clock to [^ ]*' $T/kernel.log | head -1 | cut -d' ' -f5)"
+grep -q 'Settings' $T/setup.txt 2>/dev/null && grep -q "^ *$y0-[01][0-9]-[0-3][0-9] " $T/setup.txt
+check app-setup $? "$(grep -o '20[0-9][0-9]-[^ ]* [^ ]*' $T/setup.txt 2>/dev/null | head -1)"
+y1=$((${y0:-0} + 1))
+# DeSmuME's clock ignores date writes (rtc.cpp: always host time), so here
+# the system time moves and the driver must notice the chip didn't take it
+grep -q "UTC $y1\$" $T/date.txt 2>/dev/null && grep -q 'clock chip refused' $T/setyear.txt &&
+  grep -q "clock didn't take the new time" $T/kernel.log && grep -q " $y0  0.000000 seconds" $T/date.txt
+check clock-set $? "system time to $y1; the emulator's clock chip kept $y0 and the driver said so"
 [ "$(grep -c 'bottom screen back to the keyboard' $T/kernel.log)" -ge 4 ] && tail -1 $T/desk6.txt | grep -q '^/ #'
 check desk-script $? "desk -s: script ran to 'quit', console back"
 [ "$(grep -c 'bottom screen back to the keyboard' $T/kernel.log)" -ge 3 ] && tail -1 $T/desk5.txt | grep -q '^/ #'
