@@ -64,7 +64,7 @@ ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt 
 for a in sysmon worm setup; do ln -sf /bin/apps $R/bin/$a; done
 # desktest: desk driven by a script of input (the boot test runs it). Taps are
 # bottom-screen pixels: launcher row 1 at y 36, x 32 (+TERM), 96 (SYSMON),
-# 160 (WORM), 224 (SETUP); row 2 at y 60, x 64 (CLOSE), 192 (QUIT);
+# 160 (WORM), 224 (SETUP); row 2 at y 60, x 40 (CLOSE), 128 (QUIT), 212 (OFF);
 # tabs at x 32, 96, 160, 224, y 12.
 cat > $R/etc/desk.test <<'SCRIPT'
 wait 2500
@@ -93,7 +93,7 @@ tap 96 12
 wait 300
 log step paused
 wait 2500
-tap 64 60
+tap 40 60
 wait 2500
 state
 tap 224 36
@@ -138,6 +138,7 @@ cat > $R/etc/inittab <<'TAB'
 ::sysinit:/bin/sh -c 'a=$(cut -d" " -f1 /proc/uptime); seq 1 300; b=$(cut -d" " -f1 /proc/uptime); echo "scroll-bench: 300 lines $a $b" > /tmp/bench'
 ::sysinit:/bin/echo 'Moose Linux (mainline 7.3.9) on the Nintendo DS'
 ::sysinit:/bin/sh /etc/sdmount
+::shutdown:/bin/sh /etc/sdoff
 ::sysinit:/usr/bin/free -k
 ::sysinit:/bin/sh -c 'sleep 1; echo uptime: $(cat /proc/uptime); grep -E "nds|NDS" /proc/interrupts'
 ::sysinit:/bin/sh -c 'dmesg | grep -E "cr=|CPU:"; cat /tmp/bench'
@@ -148,14 +149,32 @@ cat > $R/etc/sdmount <<'SH'
 #!/bin/sh
 grep -q ' dldi$' /proc/partitions ||
   { echo "no sd card (see: dmesg | grep dldi)"; exit 0; }
-mount -t vfat -o noatime,flush /dev/dldi1 /sd 2>/dev/null ||
-  mount -t vfat -o noatime,flush /dev/dldi /sd 2>/dev/null ||
+mount -t vfat -o noatime,flush,usefree /dev/dldi1 /sd 2>/dev/null ||
+  mount -t vfat -o noatime,flush,usefree /dev/dldi /sd 2>/dev/null ||
   { echo "no sd card (see: dmesg | grep dldi)"; exit 0; }
 echo 300 > /proc/sys/vm/dirty_expire_centisecs
 set -- $(df -k /sd | tail -1)
 echo "sd card on /sd: $4 KB free"
 SH
 chmod 755 $R/etc/sdmount
+# At poweroff (init's shutdown action), before init's own SIGTERM/SIGKILL:
+# stop everything so nothing holds /sd, then unmount it, which clears the
+# card's "in use" mark (or at least remount it read-only, which also does).
+cat > $R/etc/sdoff <<'SH'
+#!/bin/sh
+grep -q ' /sd ' /proc/mounts || exit 0
+kill -TERM -1; sleep 1; kill -KILL -1
+sync
+umount /sd 2>/dev/null || umount -r /sd
+# Read the first sector back from the card itself, past the caches. In
+# DeSmuME this also pushes out its last write (the clean mark), which it
+# holds in a stdio buffer until the next access to the card.
+echo 3 > /proc/sys/vm/drop_caches
+for d in /dev/dldi1 /dev/dldi; do
+  [ -e $d ] && dd if=$d of=/dev/null bs=512 count=1 2>/dev/null && break
+done
+echo "sd card unmounted" > /dev/kmsg
+SH
 echo 'export PATH=/bin:/sbin; export PS1="nds:\w# "' > $R/etc/profile
 genromfs -f /out/rootfs.romfs -d $R -V nds-root
 echo "rootfs: $(du -sk $R | cut -f1) KB, $(wc -l < busybox.links) applets; romfs $(stat -c %s /out/rootfs.romfs) bytes"

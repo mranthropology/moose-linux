@@ -148,7 +148,7 @@ if [ $booted = 0 ]; then
   tap 32 36; sleep 3; taps $ECHO_TWO; sleep 2; screen desk2	# +TERM
   tap 32 12; sleep 2; screen desk3; both deskterm	# tab "sh 1"
   tap 96 36; sleep 3; screen desk4; both desk	# SYSMON
-  tap 192 60; sleep 3; screen desk5				# QUIT
+  tap 128 60; sleep 3; screen desk5				# QUIT
 fi
 # 7. desk apps (Phase 8 milestone 3), driven by desk's script mode
 #    (/etc/desk.test): worm on the touch pad, sysmon, switching, CLOSE
@@ -163,12 +163,18 @@ if [ $booted = 0 ]; then
   waitlog 'desk: step sd' && screen sd
   waitlog 'back to the keyboard' 10
   sleep 3; screen desk6
+  # 8. Power off at the console: init's shutdown action unmounts the card
+  #    (clearing its "in use" mark), then the ARM7 is asked to cut the power
+  mark_up=$(python3 -I /emu/fatimg.py dirty $T/card.img)
+  taps 184,108 168,108 56,108 72,108 88,108 168,108 96,132 96,132 236,132	# poweroff RET
+  waitlog 'POWERED OFF VIA ARM7' 20; sleep 1
+  mark_off=$(python3 -I /emu/fatimg.py dirty $T/card.img)
 fi
 # 3. Debug channel: kernel messages reach the host without the screen
 grep -vE '^(ALSA lib|Failed to Initialize|Microphone init|DeSmuME [0-9]|/usr/games)' $T/emu.log > $T/kernel.log
 grep -q 'Linux version 7' $T/kernel.log; check debug-log $? "$(grep -c . $T/kernel.log) lines in kernel.log"
 ! grep -qE 'Kernel panic|Oops|Unable to handle|BUG:' $T/kernel.log; check no-panic-log $? ""
-grep -q 'ARM7 firmware up, protocol v2' $T/kernel.log; check arm7-link $? "$(grep -o 'protocol v[0-9]*' $T/kernel.log | head -1)"
+grep -q 'ARM7 firmware up, protocol v3' $T/kernel.log; check arm7-link $? "$(grep -o 'protocol v[0-9]*' $T/kernel.log | head -1)"
 pens=$(sed -n 's/.*pen down at \([0-9]*\),\([0-9]*\).*/\1 \2/p' $T/kernel.log | head -2 | tr '\n' ' ')
 echo "$pens" | awk '{ok = NF == 4 && ($1-100)^2 <= 4 && ($2-50)^2 <= 4 && ($3-200)^2 <= 4 && ($4-60)^2 <= 4; exit !ok}'
 check touch $? "taps at 100,50 and 200,60 read as: ${pens:-none}"
@@ -221,6 +227,9 @@ check sd-rw $? "read a file from the card; wrote one, dropped the caches, read i
 img=$(python3 -I /emu/fatimg.py cat $T/card.img moose.txt 2>&1)
 [ "$img" = "written by moose" ]
 check sd-image $? "the card image, read on the host: moose.txt = '$img'; $(python3 -I /emu/fatimg.py ls $T/card.img | tr '\n' ' ')"
+grep -q 'sd card unmounted' $T/kernel.log && grep -q 'POWERED OFF VIA ARM7' $T/emu.log &&
+  [ "$mark_up" = dirty ] && [ "$mark_off" = clean ]
+check poweroff $? "poweroff: card marked $mark_up while mounted, $mark_off after; $(grep -ohE 'POWERED OFF VIA ARM7 SPI POWER DEVICE|still running.*' $T/emu.log $T/kernel.log | head -1)"
 [ "$(grep -c 'bottom screen back to the keyboard' $T/kernel.log)" -ge 4 ] && tail -1 $T/desk6.txt | grep -q '^/ #'
 check desk-script $? "desk -s: script ran to 'quit', console back"
 [ "$(grep -c 'bottom screen back to the keyboard' $T/kernel.log)" -ge 3 ] && tail -1 $T/desk5.txt | grep -q '^/ #'

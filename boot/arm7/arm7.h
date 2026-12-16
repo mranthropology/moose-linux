@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0
- * ARM7 <-> ARM9 IPC FIFO protocol, version 2. Shared with the kernel's
+ * ARM7 <-> ARM9 IPC FIFO protocol, version 3. Shared with the kernel's
  * arch/arm/mach-nds/arm7.c (keep the two in step).
  *
  * Every message is one 32-bit word; bits 31:28 are the type.
@@ -19,11 +19,15 @@
  *   RTC_DATE  0x4  set the clock, first half: DATE's layout
  *   RTC_TIME  0x5  second half: TIME's layout. The ARM7 writes both to
  *                  the clock, then replies with DATE and TIME read back.
+ *
+ * ARM9 -> ARM7 (v3)
+ *   POWEROFF  0x6  switch the DS off (power management chip, system power
+ *                  bit). No reply: the power goes.
  */
 #ifndef NDS_ARM7_PROTO_H
 #define NDS_ARM7_PROTO_H
 
-#define NDS_ARM7_PROTO_VERSION	2
+#define NDS_ARM7_PROTO_VERSION	3
 
 #define NDS_MSG_TYPE(w)		((w) >> 28)
 #define NDS_MSG(t)		((unsigned int)(t) << 28)
@@ -34,6 +38,7 @@
 #define NDS_REQ_RTC_GET		0x3
 #define NDS_REQ_RTC_DATE	0x4
 #define NDS_REQ_RTC_TIME	0x5
+#define NDS_REQ_POWEROFF	0x6
 
 #define NDS_IN_X		(1u << 24)
 #define NDS_IN_Y		(1u << 25)

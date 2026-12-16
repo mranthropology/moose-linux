@@ -20,7 +20,8 @@
  *
  * Bottom screen:
  *   y   0-23   tabs, one per task: tap to bring it to the front
- *   y  24-71   launcher: +TERM, SYSMON, WORM, SETUP; CLOSE (front task), QUIT
+ *   y  24-71   launcher: +TERM, SYSMON, WORM, SETUP; CLOSE (front task), QUIT,
+ *              OFF (tap twice: ends the tasks, then init powers the DS off)
  *   y  72-191  keyboard, the same layout as the kernel's; Shift and Ctrl
  *              latch for the next key. An app can ask for a touch pad here
  *              instead.
@@ -79,6 +80,8 @@
 #define B_TEXT		RGB(31, 31, 31)
 #define B_DIM		RGB(18, 18, 20)
 #define B_QUIT		RGB(20, 5, 5)
+#define B_OFF		RGB(12, 3, 3)
+#define B_SURE		RGB(31, 8, 4)
 
 static volatile unsigned short *top, *bot;	/* halfword access only */
 static int fb0 = -1, fb1 = -1, tty = -1;
@@ -860,10 +863,18 @@ static void reap(void)
 #define LAUNCH_H	48		/* two rows of 24 */
 #define B_PAD		RGB(5, 6, 8)
 
-/* row 1: four starters, 64 px each; row 2: CLOSE and QUIT, 128 px each */
-static const char *const launch[2][4] = {
-	{ "+TERM", "SYSMON", "WORM", "SETUP" }, { "CLOSE", "QUIT" }
-};
+/* row 1: four starters, 64 px each; row 2: CLOSE, QUIT and OFF, 85 px each */
+static const char *const launch[4] = { "+TERM", "SYSMON", "WORM", "SETUP" };
+#define ROW2_W		85
+static unsigned int off_armed;	/* when OFF was tapped once; 0: not armed */
+
+static void draw_row2(void)
+{
+	bot_button(0, LAUNCH_Y + 24, ROW2_W, 24, "CLOSE", B_KEY);
+	bot_button(ROW2_W, LAUNCH_Y + 24, ROW2_W, 24, "QUIT", B_QUIT);
+	bot_button(2 * ROW2_W, LAUNCH_Y + 24, W - 2 * ROW2_W, 24,
+		   off_armed ? "SURE?" : "OFF", off_armed ? B_SURE : B_OFF);
+}
 
 static void draw_tabs(void)
 {
@@ -904,9 +915,8 @@ static void draw_bottom(void)
 	bot_fill(0, 0, W, H, B_BG);
 	draw_tabs();
 	for (i = 0; i < 4; i++)
-		bot_button(i * 64, LAUNCH_Y, 64, 24, launch[0][i], B_KEY);
-	bot_button(0, LAUNCH_Y + 24, 128, 24, launch[1][0], B_KEY);
-	bot_button(128, LAUNCH_Y + 24, 128, 24, launch[1][1], B_QUIT);
+		bot_button(i * 64, LAUNCH_Y, 64, 24, launch[i], B_KEY);
+	draw_row2();
 	pad_shown = -1;
 	draw_input();
 }
@@ -961,10 +971,42 @@ static void send_key(const struct key *k)
 
 static int quit;
 
+/*
+ * Switch the DS off: end every task (shells are hung up, apps get QUIT),
+ * then ask init (SIGUSR2: poweroff). Its shutdown actions stop what's left,
+ * unmount the SD card cleanly and the kernel asks the ARM7 to cut the power.
+ */
+static void power_off(void)
+{
+	int i;
+
+	for (i = 0; i < MAX_TASKS; i++)
+		if (tasks[i].kind != T_FREE)
+			end_task(&tasks[i]);
+	bot_fill(0, KB_Y, W, H - KB_Y, B_BG);
+	bot_text(W / 2 - 52, KB_Y + 54, "switching off...", B_TEXT);
+	sync();
+	kill(1, SIGUSR2);
+}
+
 static void launcher(int x, int y)
 {
+	int was_armed = off_armed != 0;
+
+	if (y >= LAUNCH_Y + 24 && x >= 2 * ROW2_W) {	/* OFF: twice in 3 s */
+		if (off_armed && now_ms() - off_armed < 3000) {
+			power_off();
+			return;
+		}
+		off_armed = now_ms() | 1;
+		draw_row2();
+		return;
+	}
+	off_armed = 0;
+	if (was_armed)
+		draw_row2();
 	if (y >= LAUNCH_Y + 24) {
-		if (x < 128) {
+		if (x < ROW2_W) {
 			if (front >= 0)
 				end_task(&tasks[front]);
 		} else {

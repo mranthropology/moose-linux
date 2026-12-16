@@ -131,7 +131,7 @@ Nugget's patch is about 6,400 added lines, and much of it is core kernel tuning 
 
 ### Phase 6: Sound, power, polish
 1. ALSA driver backed by the ARM7 mixer.
-2. Backlight, power-off and sleep via the ARM7.
+2. Backlight, power-off and sleep via the ARM7. Power-off done 2026-12-16 (ARM7 v3 POWEROFF, `poweroff`, desk's OFF; unmounts the SD card first).
 3. Second-screen console or framebuffer.
 
 ### Phase 7: Networking

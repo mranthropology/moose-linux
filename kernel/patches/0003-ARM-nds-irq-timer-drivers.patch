@@ -1,6 +1,6 @@
 diff -urN a/arch/arm/mach-nds/Kconfig b/arch/arm/mach-nds/Kconfig
---- a/arch/arm/mach-nds/Kconfig	2026-12-16 14:41:05.068080343 +0000
-+++ b/arch/arm/mach-nds/Kconfig	2026-12-16 14:41:05.083079715 +0000
+--- a/arch/arm/mach-nds/Kconfig	2026-12-16 15:12:31.224184109 +0000
++++ b/arch/arm/mach-nds/Kconfig	2026-12-16 15:12:31.235186343 +0000
 @@ -6,7 +6,53 @@
  	select USE_OF
  	select NO_IOPORT_MAP
@@ -56,8 +56,8 @@ diff -urN a/arch/arm/mach-nds/Kconfig b/arch/arm/mach-nds/Kconfig
 +	  into the kernel image when it starts it (a 16 KB stub in .data).
 +	  Partitions show up as /dev/dldi1 and so on.
 diff -urN a/arch/arm/mach-nds/Makefile b/arch/arm/mach-nds/Makefile
---- a/arch/arm/mach-nds/Makefile	2026-12-16 14:41:05.069080301 +0000
-+++ b/arch/arm/mach-nds/Makefile	2026-12-16 14:41:05.080079840 +0000
+--- a/arch/arm/mach-nds/Makefile	2026-12-16 15:12:31.225184313 +0000
++++ b/arch/arm/mach-nds/Makefile	2026-12-16 15:12:31.232185734 +0000
 @@ -1,2 +1,6 @@
  # SPDX-License-Identifier: GPL-2.0-only
 -obj-y := nds.o
@@ -68,8 +68,8 @@ diff -urN a/arch/arm/mach-nds/Makefile b/arch/arm/mach-nds/Makefile
 +obj-$(CONFIG_NDS_DLDI) += dldi.o dldi_stub.o
 diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 --- a/arch/arm/mach-nds/arm7.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/arm7.c	2026-12-16 14:41:05.084079673 +0000
-@@ -0,0 +1,357 @@
++++ b/arch/arm/mach-nds/arm7.c	2026-12-16 15:12:31.235186343 +0000
+@@ -0,0 +1,376 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Nintendo DS: link to the ARM7 companion firmware over the IPC FIFO, the
@@ -78,7 +78,7 @@ diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 + *
 + * The touchscreen controller, X/Y and the hinge switch are wired only to
 + * the ARM7. Its firmware (boot/arm7 in the Moose Linux tree) polls them once a
-+ * frame and sends one 32-bit word per change. Protocol v2, bits 31:28 type:
++ * frame and sends one 32-bit word per change. Protocol v3, bits 31:28 type:
 + *   HELLO  0x1  [15:0] protocol version
 + *   INPUT  0x2  [24] X  [25] Y  [26] pen down  [27] lid closed
 + *               [11:0] touch ADC x, [23:12] touch ADC y
@@ -86,6 +86,8 @@ diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 + *   TIME   0x4  [23:16] hour [15:8] minute [7:0] second (BCD)
 + * and takes requests: RTC_GET 0x3; RTC_DATE 0x4 then RTC_TIME 0x5 to set
 + * the clock (DATE's and TIME's layouts). Both answer with DATE and TIME.
++ * POWEROFF 0x6 (v3) switches the DS off through its power management chip:
++ * this is the machine's power-off handler.
 + * Keep in step with boot/arm7/arm7.h.
 + *
 + * The clock holds local time, as the DS's own settings set it; Linux
@@ -103,6 +105,7 @@ diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 +#include <linux/minmax.h>
 +#include <linux/mod_devicetable.h>
 +#include <linux/platform_device.h>
++#include <linux/reboot.h>
 +#include <linux/rtc.h>
 +
 +#include "nds.h"
@@ -123,6 +126,7 @@ diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 +#define REQ_RTC_GET		0x3
 +#define REQ_RTC_DATE		0x4
 +#define REQ_RTC_TIME		0x5
++#define REQ_POWEROFF		0x6
 +#define IPCFIFOSEND		0x08
 +#define IN_X			BIT(24)
 +#define IN_Y			BIT(25)
@@ -353,6 +357,18 @@ diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 +		 c->adc_x2, c->adc_y2, c->scr_x2, c->scr_y2);
 +}
 +
++/* ---- power off ---- */
++
++static int nds_arm7_power_off(struct sys_off_data *data)
++{
++	struct nds_arm7 *a = data->cb_data;
++
++	nds_rtc_send(a, (u32)REQ_POWEROFF << 28);
++	mdelay(1000);			/* the power goes in a few ms */
++	dev_emerg(a->dev, "still running: ARM7 firmware older than v3?\n");
++	return NOTIFY_DONE;
++}
++
 +static int nds_arm7_probe(struct platform_device *pdev)
 +{
 +	struct device *dev = &pdev->dev;
@@ -411,6 +427,9 @@ diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 +	writew(FIFO_ENABLE | FIFO_RECV_IRQ | FIFO_ERROR | FIFO_SEND_CLEAR,
 +	       a->ipc + IPCFIFOCNT);
 +	nds_rtc_register(a);
++	err = devm_register_power_off_handler(dev, nds_arm7_power_off, a);
++	if (err)
++		dev_warn(dev, "no power-off handler: %pe\n", ERR_PTR(err));
 +	return 0;
 +}
 +
@@ -429,7 +448,7 @@ diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 +builtin_platform_driver(nds_arm7_driver);
 diff -urN a/arch/arm/mach-nds/dldi.c b/arch/arm/mach-nds/dldi.c
 --- a/arch/arm/mach-nds/dldi.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/dldi.c	2026-12-16 14:41:05.088079506 +0000
++++ b/arch/arm/mach-nds/dldi.c	2026-12-16 15:12:31.239187155 +0000
 @@ -0,0 +1,300 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -733,7 +752,7 @@ diff -urN a/arch/arm/mach-nds/dldi.c b/arch/arm/mach-nds/dldi.c
 +builtin_platform_driver(dldi_driver);
 diff -urN a/arch/arm/mach-nds/dldi_stub.S b/arch/arm/mach-nds/dldi_stub.S
 --- a/arch/arm/mach-nds/dldi_stub.S	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/dldi_stub.S	2026-12-16 14:41:05.087079547 +0000
++++ b/arch/arm/mach-nds/dldi_stub.S	2026-12-16 15:12:31.239187155 +0000
 @@ -0,0 +1,43 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
@@ -780,7 +799,7 @@ diff -urN a/arch/arm/mach-nds/dldi_stub.S b/arch/arm/mach-nds/dldi_stub.S
 +	.org	nds_dldi + (1 << DLDI_SPACE_LOG2)
 diff -urN a/arch/arm/mach-nds/fb.c b/arch/arm/mach-nds/fb.c
 --- a/arch/arm/mach-nds/fb.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/fb.c	2026-12-16 14:41:05.086079589 +0000
++++ b/arch/arm/mach-nds/fb.c	2026-12-16 15:12:31.236186546 +0000
 @@ -0,0 +1,179 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -963,7 +982,7 @@ diff -urN a/arch/arm/mach-nds/fb.c b/arch/arm/mach-nds/fb.c
 +builtin_platform_driver(nds_fb_driver);
 diff -urN a/arch/arm/mach-nds/irq.c b/arch/arm/mach-nds/irq.c
 --- a/arch/arm/mach-nds/irq.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/irq.c	2026-12-16 14:41:05.079079882 +0000
++++ b/arch/arm/mach-nds/irq.c	2026-12-16 15:12:31.232185734 +0000
 @@ -0,0 +1,100 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -1067,7 +1086,7 @@ diff -urN a/arch/arm/mach-nds/irq.c b/arch/arm/mach-nds/irq.c
 +IRQCHIP_DECLARE(nds_irq, "nintendo,nds-irq", nds_irq_of_init);
 diff -urN a/arch/arm/mach-nds/keypad.c b/arch/arm/mach-nds/keypad.c
 --- a/arch/arm/mach-nds/keypad.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/keypad.c	2026-12-16 14:41:05.082079757 +0000
++++ b/arch/arm/mach-nds/keypad.c	2026-12-16 15:12:31.233185937 +0000
 @@ -0,0 +1,110 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -1180,8 +1199,8 @@ diff -urN a/arch/arm/mach-nds/keypad.c b/arch/arm/mach-nds/keypad.c
 +MODULE_DESCRIPTION("Nintendo DS ARM9 buttons");
 +MODULE_LICENSE("GPL");
 diff -urN a/arch/arm/mach-nds/nds.c b/arch/arm/mach-nds/nds.c
---- a/arch/arm/mach-nds/nds.c	2026-12-16 14:41:05.069080301 +0000
-+++ b/arch/arm/mach-nds/nds.c	2026-12-16 14:41:05.081079799 +0000
+--- a/arch/arm/mach-nds/nds.c	2026-12-16 15:12:31.225184313 +0000
++++ b/arch/arm/mach-nds/nds.c	2026-12-16 15:12:31.233185937 +0000
 @@ -1,12 +1,48 @@
  // SPDX-License-Identifier: GPL-2.0-only
  /*
@@ -1236,7 +1255,7 @@ diff -urN a/arch/arm/mach-nds/nds.c b/arch/arm/mach-nds/nds.c
  	"nintendo,dsi",
 diff -urN a/arch/arm/mach-nds/nds.h b/arch/arm/mach-nds/nds.h
 --- a/arch/arm/mach-nds/nds.h	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/nds.h	2026-12-16 14:41:05.085079631 +0000
++++ b/arch/arm/mach-nds/nds.h	2026-12-16 15:12:31.236186546 +0000
 @@ -0,0 +1,12 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +#ifndef __MACH_NDS_H
@@ -1252,7 +1271,7 @@ diff -urN a/arch/arm/mach-nds/nds.h b/arch/arm/mach-nds/nds.h
 +#endif
 diff -urN a/arch/arm/mach-nds/nocash.c b/arch/arm/mach-nds/nocash.c
 --- a/arch/arm/mach-nds/nocash.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/nocash.c	2026-12-16 14:41:05.083079715 +0000
++++ b/arch/arm/mach-nds/nocash.c	2026-12-16 15:12:31.235186343 +0000
 @@ -0,0 +1,137 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -1393,7 +1412,7 @@ diff -urN a/arch/arm/mach-nds/nocash.c b/arch/arm/mach-nds/nocash.c
 +console_initcall(nocash_init);
 diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 --- a/arch/arm/mach-nds/osk.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/osk.c	2026-12-16 14:41:05.087079547 +0000
++++ b/arch/arm/mach-nds/osk.c	2026-12-16 15:12:31.237186749 +0000
 @@ -0,0 +1,412 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -1809,7 +1828,7 @@ diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 +}
 diff -urN a/arch/arm/mach-nds/timer.c b/arch/arm/mach-nds/timer.c
 --- a/arch/arm/mach-nds/timer.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/timer.c	2026-12-16 14:41:05.080079840 +0000
++++ b/arch/arm/mach-nds/timer.c	2026-12-16 15:12:31.232185734 +0000
 @@ -0,0 +1,158 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*

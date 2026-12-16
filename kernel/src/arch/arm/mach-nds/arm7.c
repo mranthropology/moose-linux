@@ -6,7 +6,7 @@
  *
  * The touchscreen controller, X/Y and the hinge switch are wired only to
  * the ARM7. Its firmware (boot/arm7 in the Moose Linux tree) polls them once a
- * frame and sends one 32-bit word per change. Protocol v2, bits 31:28 type:
+ * frame and sends one 32-bit word per change. Protocol v3, bits 31:28 type:
  *   HELLO  0x1  [15:0] protocol version
  *   INPUT  0x2  [24] X  [25] Y  [26] pen down  [27] lid closed
  *               [11:0] touch ADC x, [23:12] touch ADC y
@@ -14,6 +14,8 @@
  *   TIME   0x4  [23:16] hour [15:8] minute [7:0] second (BCD)
  * and takes requests: RTC_GET 0x3; RTC_DATE 0x4 then RTC_TIME 0x5 to set
  * the clock (DATE's and TIME's layouts). Both answer with DATE and TIME.
+ * POWEROFF 0x6 (v3) switches the DS off through its power management chip:
+ * this is the machine's power-off handler.
  * Keep in step with boot/arm7/arm7.h.
  *
  * The clock holds local time, as the DS's own settings set it; Linux
@@ -31,6 +33,7 @@
 #include <linux/minmax.h>
 #include <linux/mod_devicetable.h>
 #include <linux/platform_device.h>
+#include <linux/reboot.h>
 #include <linux/rtc.h>
 
 #include "nds.h"
@@ -51,6 +54,7 @@
 #define REQ_RTC_GET		0x3
 #define REQ_RTC_DATE		0x4
 #define REQ_RTC_TIME		0x5
+#define REQ_POWEROFF		0x6
 #define IPCFIFOSEND		0x08
 #define IN_X			BIT(24)
 #define IN_Y			BIT(25)
@@ -281,6 +285,18 @@ static void nds_arm7_read_cal(struct nds_arm7 *a, void __iomem *us)
 		 c->adc_x2, c->adc_y2, c->scr_x2, c->scr_y2);
 }
 
+/* ---- power off ---- */
+
+static int nds_arm7_power_off(struct sys_off_data *data)
+{
+	struct nds_arm7 *a = data->cb_data;
+
+	nds_rtc_send(a, (u32)REQ_POWEROFF << 28);
+	mdelay(1000);			/* the power goes in a few ms */
+	dev_emerg(a->dev, "still running: ARM7 firmware older than v3?\n");
+	return NOTIFY_DONE;
+}
+
 static int nds_arm7_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -339,6 +355,9 @@ static int nds_arm7_probe(struct platform_device *pdev)
 	writew(FIFO_ENABLE | FIFO_RECV_IRQ | FIFO_ERROR | FIFO_SEND_CLEAR,
 	       a->ipc + IPCFIFOCNT);
 	nds_rtc_register(a);
+	err = devm_register_power_off_handler(dev, nds_arm7_power_off, a);
+	if (err)
+		dev_warn(dev, "no power-off handler: %pe\n", ERR_PTR(err));
 	return 0;
 }
 

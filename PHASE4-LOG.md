@@ -44,3 +44,29 @@
 **Open, on hardware (DSpico):**
 - Whether Pico Loader patches homebrew's DLDI stub by itself. Its source lists a "DLDI patch blacklist", which suggests it does.
 - The DSpico driver is Thumb code built to run on either CPU. The kernel calls it with `blx`, which switches to Thumb.
+
+## 2026-12-16: The DSpico reads and writes; a clean power-off
+
+**On Rich's DS Lite with a DSpico and a 256 GB card:**
+- Pico Loader patched its own driver into the stub with no help: `driver "DSpico DLDI" (PICO), 2048 bytes, read/write`.
+- The kernel sized the card from its partition table: 499,744,768 sectors (244,016 MB). It mounted the FAT32 partition: "sd card on /sd: 244135200 KB free".
+- `ls /sd` lists the card (`Games`, `_pico`, `VERSIONS.txt`, `_picoboot.nds`), quickly. A file written with `echo … > /sd/…` and `sync` was on the card when read on a computer.
+- **Two problems:**
+  - **Slow boot, 336 KB free at the prompt, 568 KB of cache.** Without `usefree`, Linux ignores FAT32's stored free-cluster count. The first `df` scans the whole allocation table, about 30 MB on this card.
+  - **"Volume was not properly unmounted."** Linux marks the card in use while it's mounted read-write, and the DS's power switch cuts the power with no unmount.
+
+**Fixes:**
+- `usefree` added to the mount options. FAT32's stored count is used, so there's no scan.
+- **Power-off, end to end:**
+  - ARM7 firmware v3 has a POWEROFF request. It writes the power management chip's system-off bit (register 0, bit 6) over SPI.
+  - The kernel's ARM7 driver registers as the machine's power-off handler and sends that request. After 1 s it logs that the firmware may be too old.
+  - init's shutdown action `/etc/sdoff`:
+    1. stops every process;
+    2. unmounts `/sd`, or remounts it read-only if that fails, which also clears the in-use mark;
+    3. reads the first sector back from the card.
+  - `poweroff` at a shell does all this.
+  - desk has an **OFF** button next to CLOSE and QUIT. The row is now three 85-pixel buttons. Tap it once and it turns into SURE?; a second tap within 3 s ends the tasks and signals init to power off.
+
+**DeSmuME detail:** it writes the card image through a stdio buffer and holds the last write until its next access to the card. Reading the sector back pushes the clean mark out to the image.
+
+**Boot test: 38 checks, all passing.** New: `poweroff`. The shell types `poweroff`; the card image reads "dirty" while mounted and "clean" afterwards (`fatimg.py dirty`); DeSmuME logs "SYSTEM POWERED OFF VIA ARM7 SPI POWER DEVICE". `arm7-link` now expects protocol v3. desk's OFF button isn't driven by the test; it goes the same way as `poweroff` (SIGUSR2 to init).

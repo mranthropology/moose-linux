@@ -6,6 +6,8 @@
                                    sector 2048, the files in its root
   fatimg.py cat IMG NAME           print a root-directory file (8.3 name)
   fatimg.py ls IMG                 list the root directory
+  fatimg.py dirty IMG              "dirty" or "clean": the mark Linux sets
+                                   while the volume is mounted read-write
 
 The image has one sector more than the disk it describes: DeSmuME's
 CompactFlash drops writes to an image's last sector.
@@ -112,7 +114,11 @@ def main():
         make(path, [a.split("=", 1) for a in sys.argv[3:]])
         return
     img = open(path, "rb").read()
-    if cmd == "ls":
+    if cmd == "dirty":
+        p = struct.unpack_from("<I", img, 0x1BE + 8)[0] * SEC
+        fat16 = struct.unpack_from("<H", img, p + 22)[0] != 0
+        print("dirty" if img[p + (0x25 if fat16 else 0x41)] & 1 else "clean")
+    elif cmd == "ls":
         for name, _, size in entries(img):
             print(name, size)
     elif cmd == "cat":

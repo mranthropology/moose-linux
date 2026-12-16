@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * ARM7 companion firmware for Moose Linux (mainline), v2.
+ * ARM7 companion firmware for Moose Linux (mainline), v3.
  *
  * The ARM9 runs Linux. Some hardware is wired only to the ARM7: the
  * touchscreen controller (on the SPI bus), the X and Y buttons, the lid
@@ -31,8 +31,10 @@
 #define FIFO_ERROR	(1 << 14)
 #define FIFO_ENABLE	(1 << 15)
 
+#define SPI_BAUD_1MHZ	2
 #define SPI_BAUD_2MHZ	1
 #define SPI_BUSY	(1 << 7)
+#define SPI_DEV_POWER	(0 << 8)
 #define SPI_DEV_TOUCH	(2 << 8)
 #define SPI_HOLD	(1 << 11)	/* keep chip select for the next byte */
 #define SPI_ENABLE	(1 << 15)
@@ -208,7 +210,22 @@ static void rtc_report(void)
 		  (t[5] & 0x7f) << 8 | (t[6] & 0x7f));
 }
 
-static void rtc_request(uint32_t w)
+/* Power management chip: register 0, bit 6 switches the system off. */
+#define PM_CONTROL	0
+#define PM_SYSTEM_OFF	(1 << 6)
+
+static void pm_write(uint8_t reg, uint8_t val)
+{
+	spi_wait();
+	SPICNT = SPI_ENABLE | SPI_BAUD_1MHZ | SPI_DEV_POWER | SPI_HOLD;
+	SPIDATA = reg & 0x7f;			/* bit 7 clear: write */
+	spi_wait();
+	SPICNT = SPI_ENABLE | SPI_BAUD_1MHZ | SPI_DEV_POWER;
+	SPIDATA = val;
+	spi_wait();
+}
+
+static void arm9_request(uint32_t w)
 {
 	static uint32_t date;
 	uint8_t t[7];
@@ -218,6 +235,10 @@ static void rtc_request(uint32_t w)
 	case NDS_REQ_RTC_GET:
 		rtc_report();
 		break;
+	case NDS_REQ_POWEROFF:
+		pm_write(PM_CONTROL, PM_SYSTEM_OFF);
+		for (;;)			/* until the power goes */
+			;
 	case NDS_REQ_RTC_DATE:
 		date = w;
 		break;
@@ -249,7 +270,7 @@ int main(void)
 		rtc_xfer(RTC_CMD(RTC_STATUS1, 0), &status, 1);
 	}
 	fifo_send(NDS_MSG(NDS_MSG_HELLO) | NDS_ARM7_PROTO_VERSION);
-	NOCASH("arm7: firmware v2 running\n");
+	NOCASH("arm7: firmware v3 running\n");
 
 	for (;;) {
 		uint16_t k;
@@ -257,7 +278,7 @@ int main(void)
 
 		wait_vblank();
 		while (!(IPCFIFOCNT & FIFO_RECV_EMPTY))
-			rtc_request(IPCFIFORECV);
+			arm9_request(IPCFIFORECV);
 		k = KEYXY;
 		if (!(k & KEYXY_X))
 			w |= NDS_IN_X;
