@@ -7,9 +7,11 @@
  * X, Y, the touchscreen and the lid switch are on the ARM7 and come later
  * over the IPC FIFO.
  *
- * Polled (the keypad interrupt only fires on press, not release). The default
- * keymap is a stopgap for driving a shell before the on-screen keyboard
- * exists; change it at run time with EVIOCSKEYCODE.
+ * Polled (the keypad interrupt only fires on press, not release). Start and
+ * B are Enter and Backspace for the console; A and the D-pad are game codes
+ * the console ignores: the on-screen keyboard (osk.c) and desk use them to
+ * move a highlight over the keys and type the highlighted one. Change the
+ * map at run time with EVIOCSKEYCODE.
  */
 #include <linux/input.h>
 #include <linux/io.h>
@@ -21,14 +23,14 @@
 #define NDS_POLL_MS	20
 
 static const unsigned short nds_default_keymap[NDS_KEYS] = {
-	KEY_ENTER,	/* A */
+	BTN_A,		/* type the highlighted key */
 	KEY_BACKSPACE,	/* B */
 	KEY_TAB,	/* Select */
-	KEY_ESC,	/* Start */
-	KEY_RIGHT,
-	KEY_LEFT,
-	KEY_UP,
-	KEY_DOWN,
+	KEY_ENTER,	/* Start */
+	BTN_DPAD_RIGHT,	/* move the highlight */
+	BTN_DPAD_LEFT,
+	BTN_DPAD_UP,
+	BTN_DPAD_DOWN,
 	KEY_LEFTCTRL,	/* R */
 	KEY_LEFTSHIFT,	/* L */
 };

@@ -275,7 +275,7 @@ static int events_only(int touch, int keys)
 					       (int)e->input_event_usec / 1000,
 					       e->code, e->value);
 					if (e->value == 1 && (e->code == KEY_BACKSPACE ||
-							      e->code == KEY_ESC))
+							      e->code == KEY_ENTER))
 						return 0;
 					continue;
 				}
@@ -434,7 +434,7 @@ int main(int argc, char **argv)
 			for (i = 0; i < n / (int)sizeof(ev[0]); i++)
 				if (ev[i].type == EV_KEY && ev[i].value == 1 &&
 				    (ev[i].code == KEY_BACKSPACE ||
-				     ev[i].code == KEY_ESC)) {
+				     ev[i].code == KEY_ENTER)) {
 					how = "button";
 					goto done;
 				}

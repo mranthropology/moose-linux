@@ -269,3 +269,27 @@ Rich's DS Lite, build 08:31:
 - **Keyboard:** the 400 ms repeat delay feels right.
 
 Milestone 3 is done. Worm on the touch pad wasn't reported on.
+
+## 2026-12-16: Typing with the D-pad and A
+
+Rich asked for button typing on the on-screen keyboard. It's in both keyboards: the kernel's, at the console, and desk's.
+- **Keys:**
+  - The D-pad moves a green highlight over the keys. The first press shows it, on `g`. Moves wrap around the row, and up or down picks the key under the middle of the current one.
+  - A types the highlighted key, like a tap: Shift and Ctrl latch, and holding repeats.
+  - Taps don't move the highlight.
+- **The button map changed (Rich's choice):** A types, Start is Enter. B is still Backspace and Select still Tab; L and R still latch Shift and Ctrl. Esc and the arrows are only on the on-screen keyboard now.
+- **Kernel:**
+  - The keypad reports A as `BTN_A` and the D-pad as `BTN_DPAD_*`, which the console's keyboard handler ignores.
+  - `osk.c` adds an input handler on the keypad that moves the highlight and presses the key.
+- **desk:**
+  - The same highlight, when a shell is in front.
+  - Apps in front (worm, setup) still get A and the D-pad as their own buttons; Start reaches them as `DK_K_START`.
+  - `desk -s` script names follow the new map.
+  - `draw` now quits with Start instead of Esc.
+- **Testing: DeSmuME's keyboard map is scrambled in this build.**
+  - A probe showed Return arriving as Up, Right as R, and most keys as nothing, inconsistently from run to run. Only `x` (A) is reliable.
+  - So the test has a helper, `padtest` (a desk link). It writes button presses into the keypad's input device, which the kernel delivers like the hardware. By default it presses left, left, A, right, A, Start.
+- **Boot test: 41 checks, all passing.**
+  - `keypad`: the emulator's A shows the highlight, green on `g`.
+  - `dpad-console`: `padtest` at the console types `df` and runs it.
+  - `dpad-desk`: desk's script does the same in a terminal.

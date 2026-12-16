@@ -38,7 +38,9 @@ PREPARE_ONLY=1 ./build.sh # fetch and patch Linux 7.3.9 (./build.sh does a full 
 ```
 
 `./emu.sh` boots with periodic screenshots in `out/shots/`; `KEYS="6:x"` taps
-buttons (A=`x`, B=`z`, Start=`Return`, D-pad=arrows).
+buttons. In this desmume-cli build only `x` (A) and `z` (B) arrive as
+themselves; the boot test drives the other buttons with `padtest`, which
+writes them to the keypad's input device.
 
 CI (`.github/workflows/boot-test.yml`) runs the same steps from scratch on
 every push and uploads `out/test/` as an artifact.

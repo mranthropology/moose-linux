@@ -25,7 +25,8 @@ flashcart or the console. To get out, hold the power button.
    - Tap `SHIFT` and then a letter, which should come out uppercase. `CTRL` then `c` should give `^C`.
    - Holding the stylus on a key should repeat it.
 2. **Buttons:**
-   - A = Enter, B = Backspace, Start = Esc, Select = Tab, D-pad = arrows, L = Shift, R = Ctrl.
+   - Start = Enter, B = Backspace, Select = Tab, L = Shift, R = Ctrl.
+   - **D-pad typing:** the D-pad moves a green highlight over the on-screen keys (the first press shows it, on `g`), and A types the highlighted key. Holding the D-pad keeps it moving; holding A repeats the key. Esc and the arrow keys are on the on-screen keyboard.
    - **X = space, Y = `/`.** These two can't be tested in the emulator, so they're the new part.
 3. **Touch accuracy:** tap the edge keys (`` ` ``, `DEL`, `ESC`, `>`) and check that the right key lights up orange.
 4. Optional: `cat /proc/interrupts` shows `nds-arm7` counting up while you tap.
@@ -63,7 +64,7 @@ Type `desk` and press `RET`.
    - `cp /bin/hello1 /opt/bin/` and then `hello1` runs it from the card (it prints one line and waits; press Ctrl and C to stop it).
 9. **Switching off.** Type `poweroff` at a shell, or in desk tap **OFF**, then **SURE?** within 3 seconds. The DS should switch itself off after a second or two. Switch it on and boot Moose again: the "Volume was not properly unmounted" message should be gone. If it still appears once, that's the mark left by an earlier power switch; after one clean power-off it should stay away.
 - Two apps can run at once (their pictures live in spare video memory); a third button press is ignored.
-- The buttons type into the front terminal: A Enter, B Backspace, Start Esc, Select Tab, the D-pad arrows, X space, Y `/`. L and R latch Shift and Ctrl.
+- The buttons type into the front terminal: the D-pad and A through the green highlight on desk's keyboard, Start Enter, B Backspace, Select Tab, X space, Y `/`. L and R latch Shift and Ctrl. Apps in front (worm, setup) still get the D-pad and A directly.
 
 ## What to report
 

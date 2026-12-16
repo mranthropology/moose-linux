@@ -98,12 +98,13 @@ ms=$(echo "$sb" | awk 'NF==2{printf "%d", ($2-$1)*1000/300}')
 free=$(awk '$1=="Mem:"{print $4}' $B)
 [ "${free:-0}" -ge "$MIN_FREE_KB" ] 2>/dev/null; check free-memory $? "${free:-?} KB free (floor $MIN_FREE_KB)"
 
-# 2. Input: A is Enter, so one press should add one prompt line
+# 2. Input: the emulator's A (key x) shows the keyboard's highlight, on "g"
+#    (its other keys reach the DS scrambled in this desmume-cli build)
 if [ $booted = 0 ]; then
-  n0=$(prompts boot)
-  press x; sleep 1.5; screen keys
-  n1=$(prompts keys)
-  [ "$n1" -gt "$n0" ]; check keypad $? "A pressed: prompts $n0 -> $n1"
+  press x; sleep 1; both keys
+  sel_px=$(px keys 106 $((192 + 123)))
+  echo "$sel_px" | awk -F, '{exit !($2 > 120 && $1 < 60 && $3 < 100)}'
+  check keypad $? "A pressed: the highlight on g is $sel_px (green)"
 else
   check keypad 1 "skipped, no prompt"
 fi
@@ -118,6 +119,18 @@ if [ $booted = 0 ]; then
   done
   sleep 1.5; screen osk
   grep -q '^/ # echo hi$' $T/osk.txt && grep -q '^hi$' $T/osk.txt && osk_ok=0
+fi
+# 4b. D-pad typing at the console: padtest presses buttons through the
+#    keypad's input device: from g (shown by the A press above), left twice
+#    to d, A, right to f, A, Start. The tty echoes "df" while padtest runs;
+#    the shell then runs it.
+dpad_ok=1
+if [ $booted = 0 ]; then
+  for xy in 184,108 48,132 80,132 104,108 72,108 64,132 104,108 236,132; do	# padtest RET
+    tap ${xy%,*} ${xy#*,}; sleep 0.3
+  done
+  sleep 3; screen dpadcon
+  grep -q '^df$' $T/dpadcon.txt && grep -q 'Filesystem' $T/dpadcon.txt && dpad_ok=0
 fi
 # 5. Desktop groundwork (Phase 8 milestone 1): /bin/draw maps both screens,
 #    takes the bottom one from the keyboard, follows the stylus via evdev
@@ -162,6 +175,7 @@ if [ $booted = 0 ]; then
   waitlog 'desk: step date' && screen date
   waitlog 'desk: step sd' && screen sd
   waitlog 'desk: step opt' && screen opt
+  waitlog 'desk: step dpad' && screen dpad
   waitlog 'back to the keyboard' 10
   sleep 3; screen desk6
   # 8. Power off at the console: init's shutdown action unmounts the card
@@ -179,6 +193,8 @@ grep -q 'ARM7 firmware up, protocol v3' $T/kernel.log; check arm7-link $? "$(gre
 pens=$(sed -n 's/.*pen down at \([0-9]*\),\([0-9]*\).*/\1 \2/p' $T/kernel.log | head -2 | tr '\n' ' ')
 echo "$pens" | awk '{ok = NF == 4 && ($1-100)^2 <= 4 && ($2-50)^2 <= 4 && ($3-200)^2 <= 4 && ($4-60)^2 <= 4; exit !ok}'
 check touch $? "taps at 100,50 and 200,60 read as: ${pens:-none}"
+[ $dpad_ok = 0 ]
+check dpad-console $? "padtest's D-pad and A typed: $(grep -m1 '^df$' $T/dpadcon.txt 2>/dev/null); df ran: $(grep -m1 -o 'Filesystem' $T/dpadcon.txt 2>/dev/null)"
 grep -q 'on-screen keyboard on the bottom screen' $T/kernel.log && [ $osk_ok = 0 ]
 check osk-typing $? "typed 'echo hi' + RET on the bottom screen"
 grep -q 'MPU region 3: BG VRAM' $T/kernel.log && grep -q 'fb1: 256x192, 16 bpp' $T/kernel.log && [ $draw_ok = 0 ]
@@ -228,6 +244,8 @@ check sd-rw $? "read a file from the card; wrote one, dropped the caches, read i
 img=$(python3 -I /emu/fatimg.py cat $T/card.img moose.txt 2>&1)
 [ "$img" = "written by moose" ]
 check sd-image $? "the card image, read on the host: moose.txt = '$img'; $(python3 -I /emu/fatimg.py ls $T/card.img | tr '\n' ' ')"
+grep -q '^/ # df$' $T/dpad.txt 2>/dev/null && grep -q '^Filesystem' $T/dpad.txt
+check dpad-desk $? "desk's terminal, D-pad and A: $(grep -m1 '^/ # df' $T/dpad.txt 2>/dev/null); then $(grep -m1 -o '^Filesystem' $T/dpad.txt 2>/dev/null)"
 note=$(python3 -I /emu/fatimg.py cat $T/card.img moose/home/note.txt 2>&1)
 grep -q '^/home$' $T/opt.txt 2>/dev/null && grep -q '^hello1: uClibc printf works' $T/opt.txt &&
   [ "$note" = /home ] && python3 -I /emu/fatimg.py ls $T/card.img moose/opt/bin | grep -q '^HELLO1 '

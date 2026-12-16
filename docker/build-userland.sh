@@ -127,9 +127,23 @@ enter
 wait 4000
 log step opt
 wait 2500
+type clear
+enter
+wait 800
+press a
+press left
+press left
+press a
+press right
+press a
+press start
+wait 2500
+log step dpad
+wait 2500
 quit
 SCRIPT
 ln -sf /bin/desk $R/bin/desktest
+ln -sf /bin/desk $R/bin/padtest
 for b in desk apps; do
   $FLTHDR $R/bin/$b | awk -v b=$b '/Data Start/{ds=strtonum($3)} /BSS End/{be=strtonum($3)} /Stack Size/{st=strtonum($3)} END{print b " per-process RAM: " be-ds+st " bytes (data + bss + stack)"}'
 done

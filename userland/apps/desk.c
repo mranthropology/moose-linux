@@ -23,12 +23,14 @@
  *   y  24-71   launcher: +TERM, SYSMON, WORM, SETUP; CLOSE (front task), QUIT,
  *              OFF (tap twice: ends the tasks, then init powers the DS off)
  *   y  72-191  keyboard, the same layout as the kernel's; Shift and Ctrl
- *              latch for the next key. An app can ask for a touch pad here
+ *              latch for the next key. The D-pad moves a highlight over the
+ *              keys and A types the highlighted one; Start is RET. An app can ask for a touch pad here
  *              instead.
  *
  * desk -s FILE runs a script of input (tap, press, type, enter, wait, log,
  * state, quit) for tests, like NugDesk's NUGDESK_SCRIPT. Started as
- * desktest, it runs /etc/desk.test.
+ * desktest, it runs /etc/desk.test. Started as padtest, it presses buttons
+ * through the keypad's input device, as the hardware would (boot test).
  * Buttons: A Enter, B Backspace, Select Tab, Start Esc, D-pad arrows,
  * L Shift, R Ctrl, X space, Y '/'.
  *
@@ -76,6 +78,7 @@
 #define B_EDGE		RGB(14, 14, 16)
 #define B_DOWN		RGB(28, 18, 4)
 #define B_LATCH		RGB(6, 12, 24)
+#define B_SEL		RGB(4, 18, 9)
 #define B_FRONT		RGB(6, 12, 24)
 #define B_TEXT		RGB(31, 31, 31)
 #define B_DIM		RGB(18, 18, 20)
@@ -233,7 +236,10 @@ static const struct key keys[KB_ROWS][15] = {
 };
 
 static int shift, ctrl;			/* latched for the next key */
-static const struct key *held;		/* key under the stylus */
+static const struct key *held;		/* key under the stylus or A */
+static int held_by_a;
+static const struct key *sel = &keys[2][5];	/* the D-pad's highlight: "g" */
+static int sel_shown;			/* after the first D-pad or A press */
 
 static void key_rect(const struct key *k, int *x, int *y, int *w)
 {
@@ -257,6 +263,8 @@ static void draw_key(const struct key *k)
 
 	if (k == held)
 		c = B_DOWN;
+	else if (sel_shown && k == sel)
+		c = B_SEL;
 	else if ((k->kind == K_SHIFT && shift) || (k->kind == K_CTRL && ctrl))
 		c = B_LATCH;
 	key_rect(k, &x, &y, &w);
@@ -1022,12 +1030,92 @@ static void launcher(int x, int y)
 	}
 }
 
+/* a key goes down, by the stylus or A: latch Shift/Ctrl, or send it */
+static void key_press(const struct key *k, int by_a)
+{
+	int was_shift = shift, was_ctrl = ctrl;
+
+	held = k;
+	held_by_a = by_a;
+	if (k->kind == K_SHIFT) {
+		shift = !shift;
+	} else if (k->kind == K_CTRL) {
+		ctrl = !ctrl;
+	} else {
+		send_key(k);
+		shift = ctrl = 0;
+	}
+	if (was_shift != shift || was_ctrl != ctrl)
+		draw_keyboard();
+	else
+		draw_key(k);
+}
+
+static void key_release(void)
+{
+	const struct key *k = held;
+
+	held = NULL;
+	if (k)
+		draw_key(k);
+}
+
+/* the key dx to the side (wrapping in its row), or dy rows up or down
+ * (wrapping), under the middle of k */
+static const struct key *key_step(const struct key *k, int dx, int dy)
+{
+	int r, i, n, x = 0, y = 0, w = 0;
+
+	key_rect(k, &x, &y, &w);
+	r = (y - KB_Y) / KEY_ROW;
+	if (dy)
+		return key_at(x + w / 2, KB_Y + ((r + dy + KB_ROWS) % KB_ROWS) * KEY_ROW);
+	for (i = 0; &keys[r][i] != k; i++)
+		;
+	for (n = 0; keys[r][n].lo; n++)
+		;
+	return &keys[r][(i + dx + n) % n];
+}
+
+/* A and the D-pad on the keyboard (no app in front) */
+static void pad_key(int code, int value)
+{
+	const struct key *old = sel, *k;
+	int dx = code == BTN_DPAD_LEFT ? -1 : code == BTN_DPAD_RIGHT ? 1 : 0;
+	int dy = code == BTN_DPAD_UP ? -1 : code == BTN_DPAD_DOWN ? 1 : 0;
+
+	if (code == BTN_A) {
+		if (value == 1 && !held) {
+			if (sel_shown) {
+				key_press(sel, 1);
+			} else {	/* the first press only shows it */
+				sel_shown = 1;
+				draw_key(sel);
+			}
+		} else if (!value && held && held_by_a) {
+			key_release();
+		}
+		return;
+	}
+	if (!value)			/* moves on the press and on auto-repeat */
+		return;
+	if (!sel_shown) {
+		sel_shown = 1;
+	} else {
+		k = key_step(old, dx, dy);
+		if (k)
+			sel = k;
+	}
+	if (old != sel)
+		draw_key(old);
+	draw_key(sel);
+}
+
 static void touch(int pen, int x, int y)
 {
 	static int was, on_pad;
 	struct task *a = front_app();
 	const struct key *k;
-	int was_shift = shift, was_ctrl = ctrl;
 
 	/* the pad gets the whole stroke: press, moves and release */
 	if (a && a->input == DK_PAD && (on_pad || (pen && !was && y >= KB_Y))) {
@@ -1039,11 +1127,8 @@ static void touch(int pen, int x, int y)
 	on_pad = 0;
 	if (!pen) {
 		was = 0;
-		if (held) {
-			k = held;
-			held = NULL;
-			draw_key(k);
-		}
+		if (held && !held_by_a)
+			key_release();
 		return;
 	}
 	if (was)
@@ -1063,33 +1148,24 @@ static void touch(int pen, int x, int y)
 	if (pad_shown)
 		return;
 	k = key_at(x, y);
-	if (!k)
-		return;
-	held = k;
-	if (k->kind == K_SHIFT) {
-		shift = !shift;
-	} else if (k->kind == K_CTRL) {
-		ctrl = !ctrl;
-	} else {
-		send_key(k);
-		shift = ctrl = 0;
-	}
-	if (was_shift != shift || was_ctrl != ctrl)
-		draw_keyboard();
-	else
-		draw_key(k);
+	if (k && !held)
+		key_press(k, 0);
 }
 
-/* hardware buttons: raw presses and releases for apps; bytes for shells */
+/*
+ * hardware buttons: raw presses and releases for apps. With the keyboard
+ * (a shell in front), A and the D-pad type through the highlight (s "");
+ * the rest send bytes, and L and R latch Shift and Ctrl (s NULL).
+ */
 static void button(int code, int value)
 {
 	static const struct { int code, app; const char *s; } map[] = {
-		{ KEY_ENTER, DK_K_A, "\r" }, { KEY_BACKSPACE, DK_K_B, "\x7f" },
+		{ BTN_A, DK_K_A, "" }, { KEY_BACKSPACE, DK_K_B, "\x7f" },
 		{ KEY_SPACE, DK_K_X, " " }, { KEY_SLASH, DK_K_Y, "/" },
 		{ KEY_LEFTSHIFT, DK_K_L, NULL }, { KEY_LEFTCTRL, DK_K_R, NULL },
-		{ KEY_ESC, DK_K_START, "\x1b" }, { KEY_TAB, DK_K_SELECT, "\t" },
-		{ KEY_UP, DK_K_UP, "\x1b[A" }, { KEY_DOWN, DK_K_DOWN, "\x1b[B" },
-		{ KEY_RIGHT, DK_K_RIGHT, "\x1b[C" }, { KEY_LEFT, DK_K_LEFT, "\x1b[D" },
+		{ KEY_ENTER, DK_K_START, "\r" }, { KEY_TAB, DK_K_SELECT, "\t" },
+		{ BTN_DPAD_UP, DK_K_UP, "" }, { BTN_DPAD_DOWN, DK_K_DOWN, "" },
+		{ BTN_DPAD_RIGHT, DK_K_RIGHT, "" }, { BTN_DPAD_LEFT, DK_K_LEFT, "" },
 	};
 	struct task *a = front_app();
 	unsigned int i;
@@ -1097,8 +1173,14 @@ static void button(int code, int value)
 	for (i = 0; i < sizeof(map) / sizeof(map[0]); i++)
 		if (map[i].code == code)
 			break;
-	if (i == sizeof(map) / sizeof(map[0]) || value == 2)
-		return;				/* unknown, or auto-repeat */
+	if (i == sizeof(map) / sizeof(map[0]))
+		return;
+	if (!a && map[i].s && !map[i].s[0]) {
+		pad_key(code, value);
+		return;
+	}
+	if (value == 2)
+		return;				/* auto-repeat */
 	if (a) {
 		app_event(a, DK_EV_KEY, value, map[i].app, 0, 0);
 		return;
@@ -1156,10 +1238,11 @@ static void log_state(void)
 static void run_script(void)
 {
 	static const struct { const char *name; int code; } names[] = {
-		{ "a", KEY_ENTER }, { "b", KEY_BACKSPACE }, { "x", KEY_SPACE },
+		{ "a", BTN_A }, { "b", KEY_BACKSPACE }, { "x", KEY_SPACE },
 		{ "y", KEY_SLASH }, { "l", KEY_LEFTSHIFT }, { "r", KEY_LEFTCTRL },
-		{ "start", KEY_ESC }, { "select", KEY_TAB }, { "up", KEY_UP },
-		{ "down", KEY_DOWN }, { "left", KEY_LEFT }, { "right", KEY_RIGHT },
+		{ "start", KEY_ENTER }, { "select", KEY_TAB }, { "up", BTN_DPAD_UP },
+		{ "down", BTN_DPAD_DOWN }, { "left", BTN_DPAD_LEFT },
+		{ "right", BTN_DPAD_RIGHT },
 	};
 
 	while (script_at && *script_at && (int)(now_ms() - script_next) >= 0) {
@@ -1236,6 +1319,66 @@ static int find_input(const char *want)
 	return -1;
 }
 
+/*
+ * padtest [NAME...]: press and release each button (a, b, start, up, down,
+ * left, right; by default left left a right a start: from "g", type "df"
+ * and Enter) by writing events to the keypad's input device: every
+ * handler gets them as if from the hardware, the console's keyboard and
+ * the on-screen keyboard's D-pad typing included.
+ */
+static int padtest(int argc, char **argv)
+{
+	static const struct { const char *name; int code; } names[] = {
+		{ "a", BTN_A }, { "b", KEY_BACKSPACE }, { "start", KEY_ENTER },
+		{ "up", BTN_DPAD_UP }, { "down", BTN_DPAD_DOWN },
+		{ "left", BTN_DPAD_LEFT }, { "right", BTN_DPAD_RIGHT },
+	};
+	static char *dflt[] = { "padtest", "left", "left", "a", "right", "a",
+				"start", NULL };
+	int fd = -1, i, v;
+	unsigned int n;
+	char path[24], name[32];
+
+	if (argc < 2) {
+		argc = 7;
+		argv = dflt;
+	}
+
+	for (i = 0; i < 8 && fd < 0; i++) {
+		snprintf(path, sizeof(path), "/dev/input/event%d", i);
+		fd = open(path, O_WRONLY);
+		if (fd >= 0 && (ioctl(fd, EVIOCGNAME(sizeof(name)), name) <= 0 ||
+				strcmp(name, "nds-keypad"))) {
+			close(fd);
+			fd = -1;
+		}
+	}
+	if (fd < 0) {
+		fprintf(stderr, "padtest: no nds-keypad\n");
+		return 1;
+	}
+	usleep(500000);			/* let the shell wait on the tty */
+	for (i = 1; i < argc; i++) {
+		for (n = 0; n < sizeof(names) / sizeof(names[0]); n++)
+			if (!strcmp(argv[i], names[n].name))
+				break;
+		if (n == sizeof(names) / sizeof(names[0])) {
+			fprintf(stderr, "padtest: no button %s\n", argv[i]);
+			return 1;
+		}
+		for (v = 1; v >= 0; v--) {
+			struct input_event e[2] = {
+				{ .type = EV_KEY, .code = names[n].code, .value = v },
+				{ .type = EV_SYN, .code = SYN_REPORT },
+			};
+
+			write(fd, e, sizeof(e));
+			usleep(100000);
+		}
+	}
+	return 0;
+}
+
 /* the shared palette: 16 terminal colours, a 6x6x6 cube, 24 greys (desk.h) */
 static void palette(void)
 {
@@ -1294,6 +1437,8 @@ int main(int argc, char **argv)
 	size_t top_len;
 	char buf[256];
 
+	if (strstr(argv[0], "padtest"))
+		return padtest(argc, argv);
 	if (strstr(argv[0], "desktest")) {	/* /bin/desktest: the boot test */
 		static char *test[] = { "desk", "-s", "/etc/desk.test", NULL };
 

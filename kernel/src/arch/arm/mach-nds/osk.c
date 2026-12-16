@@ -10,6 +10,12 @@
  * Shift and Ctrl latch for the next key (tap Shift, then a letter). Holding
  * a key repeats it (EV_REP).
  *
+ * The buttons type too: the D-pad moves a highlight over the keys (the first
+ * press shows it) and A presses the highlighted key, as a tap would. They
+ * arrive from the keypad as BTN_A and BTN_DPAD_*, through an input handler
+ * here; the console's keyboard handler ignores those codes. Taps leave the
+ * highlight where it is.
+ *
  * The same screen is /dev/fb1 (with CONFIG_FB_NDS): 16 bpp BGR555, bit 15
  * set for an opaque pixel, rows 512 bytes apart. While a program holds it
  * open the keyboard steps aside: it stops drawing and ignores touches (the
@@ -22,6 +28,7 @@
 #include <linux/io.h>
 #include <linux/platform_device.h>
 #include <linux/sched.h>
+#include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <linux/string.h>
 
@@ -54,6 +61,7 @@
 #define C_LATCH		RGB(6, 12, 24)
 #define C_TEXT		RGB(31, 31, 31)
 #define C_DIM		RGB(18, 18, 20)
+#define C_SEL		RGB(4, 18, 9)
 
 struct osk_key {
 	const char *lo, *hi;	/* label, label with Shift */
@@ -92,7 +100,10 @@ struct nds_osk {
 	struct input_dev *input;
 	void __iomem *fb;
 	const struct font_desc *font;
-	const struct osk_key *down;	/* key under the pen, if any */
+	const struct osk_key *down;	/* key under the pen or A, if any */
+	const struct osk_key *sel;	/* the highlight, for the D-pad */
+	bool sel_shown, by_a;		/* by_a: down was pressed by A */
+	struct input_handler pad;	/* A and the D-pad from the keypad */
 	bool shift, ctrl;		/* latched for the next key */
 	spinlock_t lock;		/* touches (IRQ) vs. hand-over */
 	int users;			/* programs holding /dev/fb1 */
@@ -151,7 +162,9 @@ static void osk_draw_key(struct nds_osk *o, const struct osk_key *k)
 	const char *label = o->shift ? k->hi : k->lo;
 	bool latched = (osk_is_shift(k) && o->shift) ||
 		       (k->code == KEY_LEFTCTRL && o->ctrl);
-	u16 face = k == o->down ? C_DOWN : latched ? C_LATCH : C_KEY;
+	u16 face = k == o->down ? C_DOWN :
+		   o->sel_shown && k == o->sel ? C_SEL :
+		   latched ? C_LATCH : C_KEY;
 	int x, y, w, tw;
 
 	osk_key_rect(k, &x, &y, &w);
@@ -175,8 +188,8 @@ static void osk_draw_screen(struct nds_osk *o)
 {
 	osk_fill(o, 0, 0, W, H, C_BG);
 	osk_text(o, 8, 8, "Moose Linux", C_TEXT);
-	osk_text(o, 8, 26, "tap a key to type", C_DIM);
-	osk_text(o, 8, 44, "SHIFT/CTRL: next key", C_DIM);
+	osk_text(o, 8, 26, "tap a key, or D-pad and A", C_DIM);
+	osk_text(o, 8, 44, "START is RET; SHIFT/CTRL latch", C_DIM);
 	osk_draw_all(o);
 }
 
@@ -208,6 +221,38 @@ static void osk_send(struct nds_osk *o, const struct osk_key *k, bool press)
 	input_sync(o->input);
 }
 
+/* A key goes down (by the pen or A): latch Shift/Ctrl, or send it */
+static void osk_press(struct nds_osk *o, const struct osk_key *k, bool by_a)
+{
+	o->down = k;
+	o->by_a = by_a;
+	if (osk_is_shift(k)) {
+		o->shift = !o->shift;
+		osk_draw_all(o);		/* labels change case */
+	} else if (k->code == KEY_LEFTCTRL) {
+		o->ctrl = !o->ctrl;
+	} else {
+		osk_send(o, k, true);
+	}
+	osk_draw_key(o, k);
+}
+
+static void osk_release(struct nds_osk *o)
+{
+	const struct osk_key *k = o->down;
+	bool was_shift = o->shift;
+
+	o->down = NULL;
+	if (!osk_is_shift(k) && k->code != KEY_LEFTCTRL) {
+		osk_send(o, k, false);
+		o->shift = o->ctrl = false;
+	}
+	if (was_shift != o->shift)
+		osk_draw_all(o);
+	else
+		osk_draw_key(o, k);
+}
+
 /* Called by arm7.c (IRQ context) for every touch report, in pixels. */
 void nds_osk_touch(struct nds_osk *o, bool pen, int x, int y)
 {
@@ -219,37 +264,131 @@ void nds_osk_touch(struct nds_osk *o, bool pen, int x, int y)
 	spin_lock_irqsave(&o->lock, flags);
 	if (o->users)
 		goto out;		/* a program has the screen */
-	k = o->down;
-	if (pen && !k) {
+	if (pen && !o->down) {
 		k = osk_hit(x, y);
-		if (!k)
-			goto out;
-		o->down = k;
-		if (osk_is_shift(k)) {
-			o->shift = !o->shift;
-			osk_draw_all(o);	/* labels change case */
-		} else if (k->code == KEY_LEFTCTRL) {
-			o->ctrl = !o->ctrl;
-		} else {
-			osk_send(o, k, true);
-		}
-		osk_draw_key(o, k);
-	} else if (!pen && k) {
-		bool was_shift = o->shift;
-
-		o->down = NULL;
-		if (!osk_is_shift(k) && k->code != KEY_LEFTCTRL) {
-			osk_send(o, k, false);
-			o->shift = o->ctrl = false;
-		}
-		if (was_shift != o->shift)
-			osk_draw_all(o);
-		else
-			osk_draw_key(o, k);
+		if (k)
+			osk_press(o, k, false);
+	} else if (!pen && o->down && !o->by_a) {
+		osk_release(o);
 	}
 out:
 	spin_unlock_irqrestore(&o->lock, flags);
 }
+
+/* ---- the buttons: the D-pad moves the highlight, A presses it ---- */
+
+/* the key dx to the side (wrapping in its row), or dy rows up or down
+ * (wrapping), under the middle of k */
+static const struct osk_key *osk_step(const struct osk_key *k, int dx, int dy)
+{
+	int r, i, n, x, y, w;
+
+	osk_key_rect(k, &x, &y, &w);
+	r = (y - KB_Y) / ROW_H;
+	if (dy)
+		return osk_hit(x + w / 2, KB_Y + ((r + dy + ROWS) % ROWS) * ROW_H);
+	for (i = 0; &osk_rows[r][i] != k; i++)
+		;
+	for (n = 0; osk_rows[r][n].lo; n++)
+		;
+	return &osk_rows[r][(i + dx + n) % n];
+}
+
+/* the keypad's handler (its event lock held, interrupts off) */
+static void osk_pad_event(struct input_handle *h, unsigned int type,
+			  unsigned int code, int value)
+{
+	struct nds_osk *o = h->handler->private;
+	const struct osk_key *old = o->sel, *k;
+	unsigned long flags;
+	int dx = 0, dy = 0;
+
+	if (type != EV_KEY)
+		return;
+	spin_lock_irqsave(&o->lock, flags);
+	if (o->users)
+		goto out;		/* a program has the screen */
+	switch (code) {
+	case BTN_A:
+		if (value == 1 && !o->down) {
+			if (o->sel_shown) {
+				osk_press(o, o->sel, true);
+			} else {	/* the first press only shows it */
+				o->sel_shown = true;
+				osk_draw_key(o, o->sel);
+			}
+		} else if (!value && o->down && o->by_a) {
+			osk_release(o);
+		}
+		goto out;
+	case BTN_DPAD_LEFT:
+		dx = -1;
+		break;
+	case BTN_DPAD_RIGHT:
+		dx = 1;
+		break;
+	case BTN_DPAD_UP:
+		dy = -1;
+		break;
+	case BTN_DPAD_DOWN:
+		dy = 1;
+		break;
+	default:
+		goto out;
+	}
+	if (!value)		/* moves on the press and on auto-repeat */
+		goto out;
+	if (!o->sel_shown) {	/* the first press only shows it */
+		o->sel_shown = true;
+	} else {
+		k = osk_step(old, dx, dy);
+		if (k)
+			o->sel = k;
+	}
+	if (old != o->sel)
+		osk_draw_key(o, old);
+	osk_draw_key(o, o->sel);
+out:
+	spin_unlock_irqrestore(&o->lock, flags);
+}
+
+static int osk_pad_connect(struct input_handler *handler, struct input_dev *dev,
+			   const struct input_device_id *id)
+{
+	struct input_handle *h;
+	int err;
+
+	h = kzalloc(sizeof(*h), GFP_KERNEL);
+	if (!h)
+		return -ENOMEM;
+	h->dev = dev;
+	h->handler = handler;
+	h->name = "nds-osk-pad";
+	err = input_register_handle(h);
+	if (!err) {
+		err = input_open_device(h);
+		if (!err)
+			return 0;
+		input_unregister_handle(h);
+	}
+	kfree(h);
+	return err;
+}
+
+static void osk_pad_disconnect(struct input_handle *h)
+{
+	input_close_device(h);
+	input_unregister_handle(h);
+	kfree(h);
+}
+
+/* the keypad: the one device with BTN_A */
+static const struct input_device_id osk_pad_ids[] = {
+	{ .flags = INPUT_DEVICE_ID_MATCH_EVBIT | INPUT_DEVICE_ID_MATCH_KEYBIT,
+	  .evbit = { BIT_MASK(EV_KEY) },
+	  .keybit = { [BIT_WORD(BTN_A)] = BIT_MASK(BTN_A) } },
+	{ }
+};
 
 #if IS_ENABLED(CONFIG_FB_NDS)
 /* fbcon opens with user == 0 and is not mapped to fb1; count programs only */
@@ -268,6 +407,7 @@ static int osk_fb_open(struct fb_info *info, int user)
 		    o->down->code != KEY_LEFTCTRL)
 			osk_send(o, o->down, false);	/* don't leave it held */
 		o->down = NULL;
+		o->by_a = false;
 		o->shift = o->ctrl = false;
 	}
 	spin_unlock_irqrestore(&o->lock, flags);
@@ -372,6 +512,7 @@ struct nds_osk *nds_osk_probe(struct platform_device *pdev)
 	if (IS_ERR(sub) || IS_ERR(vramcnt) || IS_ERR(powcnt) || IS_ERR(o->fb))
 		return ERR_PTR(-ENODEV);
 	o->font = find_font("MINI4x6");
+	o->sel = &osk_rows[2][5];		/* "g", mid-keyboard */
 	spin_lock_init(&o->lock);
 
 	/* Engine B on, VRAM C as its BG memory, BG3 a 16-bit 256x256 bitmap */
@@ -404,6 +545,15 @@ struct nds_osk *nds_osk_probe(struct platform_device *pdev)
 	/* a stylus tap lasts longer than a key press: 400 ms before a held
 	 * key repeats, not the input core's 250 (taps came out doubled) */
 	o->input->rep[REP_DELAY] = 400;
+	o->pad.event = osk_pad_event;
+	o->pad.connect = osk_pad_connect;
+	o->pad.disconnect = osk_pad_disconnect;
+	o->pad.name = "nds-osk-pad";
+	o->pad.id_table = osk_pad_ids;
+	o->pad.private = o;
+	err = input_register_handler(&o->pad);
+	if (err)
+		dev_warn(dev, "no D-pad typing: %pe\n", ERR_PTR(err));
 	dev_info(dev, "on-screen keyboard on the bottom screen\n");
 	err = osk_fb_register(pdev, o);
 	if (err)
