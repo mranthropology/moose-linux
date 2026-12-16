@@ -98,3 +98,13 @@ New modes, to narrow it down on hardware:
 **Fix and test:**
 - `e2` computed once per step.
 - New check `draw-synth` runs `draw -s -t 3`, whose made-up jittery strokes include diagonal lines, and expects it to quit on its own after at least 100 reports. It got 115; the old code froze. 20/20 checks pass.
+
+## 2026-12-15: Milestone 1 confirmed on hardware
+
+DS Lite, build 19:22. `draw` ran with free scribbling and no freeze, then quit with B. The console and keyboard came back:
+- `fb0 at 0x6000000, fb1 at 0x6200000`: MPU region 3 and the direct mmap of both screens work on real hardware.
+- **`VRAM byte writes: ignored (0x1234)`**: the same as DeSmuME. 8-bit stores to VRAM are dropped, so drawing code must write 16 or 32 bits at a time. That's a rule for the app library.
+- `1216 touch reports, 1 strokes, 0 jumps over 48 px`: one continuous stroke, no split taps and no bad readings.
+- Free memory at boot is 1512 KB, against 1572 KB before milestone 1.
+
+Milestone 1 is done. Next is milestone 2: the desktop core.

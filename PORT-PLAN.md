@@ -219,7 +219,7 @@ Revised 2026-12-15 after reading Nugget's `desktop/README.md`, `userland/nugdesk
 
 Rich chose a PDA-style layout over Nugget's overlapping windows: the front app full screen on top; launcher, task switcher and keyboard on the bottom. The structure follows NugDesk: one desktop process drawing straight to the screens, apps as separate small programs sending it batched drawing over pipes.
 
-1. ~~**Groundwork.**~~ **Done 2026-12-15** (emulator; hardware pending). See `PHASE8-LOG.md`.
+1. ~~**Groundwork.**~~ **Done 2026-12-15**, confirmed on a DS Lite. See `PHASE8-LOG.md`.
    - Both screens can be mapped by programs (`/dev/fb0`, `/dev/fb1`).
    - The keyboard hands the bottom screen over and takes it back.
    - Touch, keys and lid are readable through `/dev/input/event*`.
