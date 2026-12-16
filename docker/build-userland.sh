@@ -71,7 +71,7 @@ for f in core/{init,def,dns,inet_chksum,ip,mem,memp,netif,pbuf,raw,stats,sys,tcp
          core/ipv4/{acd,dhcp,etharp,icmp,ip4,ip4_addr,ip4_frag} netif/ethernet; do
   LWIP_C="$LWIP_C $L/$f.c"
 done
-${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -Wno-address $XIPFLAGS -I$U/net -I$L/include -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/net $U/net/net.c $LWIP_C
+${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -Wno-address $XIPFLAGS -I$U/net -I$L/include -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/net $U/net/net.c $U/net/netlib.c $LWIP_C
 rm -f /out/sd/moose/opt/bin/*.gdb
 # desk: the desktop (Phase 8 milestone 2). Its font is the kernel's MINI4x6.
 F=$W/linux-7.3.9/lib/fonts/font_mini_4x6.c
