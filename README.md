@@ -35,14 +35,14 @@ Tested on a DS Lite with a DSpico flashcart; everything also runs in DeSmuME.
 - **Web browser (`web`, desk's WEB button):** plain http:// pages as text,
   links chosen with the D-pad, an address bar and simple search forms.
   https links open through [FrogFind](http://frogfind.com/), which fetches
-  them and sends back simple pages. Not yet tested on hardware.
+  them and sends back simple pages.
 - **Text editor (`edit`, desk's EDIT button):** opens on a list of the files
   in `/home`; type with the keyboard (stylus, or D-pad and A), Y switches the
   D-pad to moving the cursor, Start saves. Long
-  lines wrap; files up to 47 KB. Not yet tested on hardware.
+  lines wrap; files up to 47 KB.
 - **File manager (`files`, desk's FILES button):** browse folders, with sizes
   and free space; open text files in the editor; rename, copy, cut and paste,
-  delete (files and empty folders), new folder. Not yet tested on hardware.
+  delete (files and empty folders), new folder.
 
 About 900 KB of RAM is free at the shell prompt.
 

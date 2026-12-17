@@ -353,7 +353,7 @@ cat > $R/etc/inittab <<'TAB'
 ::sysinit:/bin/echo 'Moose Linux (mainline 7.3.9) on the Nintendo DS'
 ::sysinit:/bin/sh /etc/sdmount
 ::shutdown:/bin/sh /etc/sdoff
-::sysinit:/usr/bin/free -k
+::sysinit:/bin/sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches; free -k'
 ::sysinit:/bin/sh -c 'sleep 1; echo uptime: $(cat /proc/uptime); grep -E "nds|NDS" /proc/interrupts'
 ::sysinit:/bin/sh -c 'dmesg | grep -E "cr=|CPU:"; cat /tmp/bench'
 tty1::respawn:-/bin/sh

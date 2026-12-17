@@ -12,9 +12,9 @@ if [ "$1" = --build ]; then
   ./boot.sh | grep -E 'FAIL|nds:'
 fi
 docker build -q -t dsl-emu emu >/dev/null 2>&1
-# MIN_FREE_KB: free RAM at the prompt must stay above this (930: the shell's
-# command history costs about 8 KB)
+# MIN_FREE_KB: free RAM at boot (after dropping the file cache, so timing
+# doesn't move it) must stay above this; 984 KB with command history
 # moose-linux-ds-mpcf.nds: the same image with the test DLDI driver patched in
 docker run --rm -e ROM="${ROM:-moose-linux-ds-mpcf.nds}" -e BOOT_TIMEOUT="${BOOT_TIMEOUT:-40}" \
-  -e MIN_FREE_KB="${MIN_FREE_KB:-930}" \
+  -e MIN_FREE_KB="${MIN_FREE_KB:-970}" \
   -v "$PWD/out:/out" -v "$PWD/emu:/emu:ro" dsl-emu /emu/boottest.sh
