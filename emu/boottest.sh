@@ -120,6 +120,12 @@ if [ $booted = 0 ]; then
   sleep 1.5; screen osk
   grep -q '^/ # echo hi$' $T/osk.txt && grep -q '^hi$' $T/osk.txt && osk_ok=0
 fi
+# 4a. Command history: the keyboard's ^ key recalls "echo hi", RET runs it
+hist_ok=1
+if [ $booted = 0 ]; then
+  tap 220 180; sleep 0.5; tap 236 132; sleep 1.5; screen oskhist	# ^ RET
+  [ "$(grep -c '^/ # echo hi$' $T/oskhist.txt)" = 2 ] && [ "$(grep -c '^hi$' $T/oskhist.txt)" = 2 ] && hist_ok=0
+fi
 # 4b. D-pad typing at the console: padtest presses buttons through the
 #    keypad's input device: from g (shown by the A press above), left twice
 #    to d, A, right to f, A, Start. The tty echoes "df" while padtest runs;
@@ -242,6 +248,8 @@ check touch $? "taps at 100,50 and 200,60 read as: ${pens:-none}"
 check dpad-console $? "padtest's D-pad and A typed: $(grep -m1 '^df$' $T/dpadcon.txt 2>/dev/null); df ran: $(grep -m1 -o 'Filesystem' $T/dpadcon.txt 2>/dev/null)"
 grep -q 'on-screen keyboard on the bottom screen' $T/kernel.log && [ $osk_ok = 0 ]
 check osk-typing $? "typed 'echo hi' + RET on the bottom screen"
+[ $hist_ok = 0 ]
+check history $? "^ then RET ran it again: $(grep -c '^hi$' $T/oskhist.txt 2>/dev/null) x hi"
 grep -q 'MPU region 3: BG VRAM' $T/kernel.log && grep -q 'fb1: 256x192, 16 bpp' $T/kernel.log && [ $draw_ok = 0 ]
 [ $wifi_ok = 0 ]
 check wifi-scan $? "$(grep -E "networks?$|radio:|scan:" $T/wifi.txt 2>/dev/null | tail -1)"

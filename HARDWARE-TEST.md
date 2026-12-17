@@ -28,10 +28,11 @@ flashcart or the console. To get out, hold the power button.
    - Start = Enter, B = Backspace, Select = Tab, L = Shift, R = Ctrl.
    - **D-pad typing:** the D-pad moves a green highlight over the on-screen keys (the first press shows it, on `g`), and A types the highlighted key. Holding the D-pad keeps it moving; holding A repeats the key. Esc and the arrow keys are on the on-screen keyboard.
    - **X = space, Y = `/`.** These two can't be tested in the emulator, so they're the new part.
-3. **Touch accuracy:** tap the edge keys (`` ` ``, `DEL`, `ESC`, `>`) and check that the right key lights up orange.
-4. Optional: `cat /proc/interrupts` shows `nds-arm7` counting up while you tap.
-5. Optional: `dmesg | grep cr=` should show `cr=0004507d` (ITCM on, DTCM off, set by our boot stub).
-6. **Both screens from a program:** type `draw` and press `RET`.
+3. **Command history:** run a few commands, then tap the keyboard's `^` (Up) key: the last command comes back, ready to edit or run with `RET`. `^` again goes further back, `v` (Down) forward; `<` and `>` move within the line. In desk's terminals too. With the SD card, the history is kept in `/home/.ash_history`, so it's still there after a power-off.
+4. **Touch accuracy:** tap the edge keys (`` ` ``, `DEL`, `ESC`, `>`) and check that the right key lights up orange.
+5. Optional: `cat /proc/interrupts` shows `nds-arm7` counting up while you tap.
+6. Optional: `dmesg | grep cr=` should show `cr=0004507d` (ITCM on, DTCM off, set by our boot stub).
+7. **Both screens from a program:** type `draw` and press `RET`.
    - The top screen turns into colour bars, and the bottom into a dark drawing pad with a red X box in its top right corner.
    - Draw on the pad with the stylus: yellow lines should follow it, and a white square on the top screen should follow along.
    - A white block steps along the top-left corner of the top screen every quarter second while `draw` runs.

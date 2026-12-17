@@ -12,3 +12,10 @@ CONFIG_VI=y
 CONFIG_MORE=y
 # hwclock: read and set the real-time clock (rtc0) from the shell
 CONFIG_HWCLOCK=y
+# command line editing: Left/Right move in the line, Up/Down recall earlier
+# commands (the keyboard's arrow keys); history kept in ~/.ash_history (on
+# the card: /home), so it survives a power-off
+CONFIG_FEATURE_EDITING=y
+CONFIG_FEATURE_EDITING_MAX_LEN=256
+CONFIG_FEATURE_EDITING_HISTORY=50
+CONFIG_FEATURE_EDITING_SAVEHISTORY=y

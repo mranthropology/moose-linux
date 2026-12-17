@@ -19,7 +19,9 @@ Tested on a DS Lite with a DSpico flashcart; everything also runs in DeSmuME.
   console on the top screen.
 - **Input:** an on-screen keyboard on the bottom screen, by stylus or by
   D-pad and A. Start is Enter, B Backspace, Select Tab, X space, Y `/`, L and
-  R latch Shift and Ctrl.
+  R latch Shift and Ctrl. At the shell prompt the keyboard's arrow keys edit
+  the line: Left and Right move in it, Up and Down bring back earlier
+  commands (the last 50, kept in `~/.ash_history`).
 - **Desktop (`desk`):** a PDA-style launcher, terminals, task switching, and
   small apps: a system monitor, a worm game, a clock and date setup.
 - **Storage:** the flashcart's SD card through its DLDI driver, mounted at
