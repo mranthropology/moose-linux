@@ -44,14 +44,14 @@ flashcart or the console. To get out, hold the power button.
 
 Type `desk` and press `RET`.
 - **Top screen:** a terminal with a shell, the front task.
-- **Bottom screen:** task tabs, four launcher buttons (`+TERM`, `INFO`, `CLOSE`, `QUIT`), and the same keyboard as the console's.
+- **Bottom screen:** task tabs, a line with free memory and the clock, the same keyboard as the console's (24 px higher), and along the bottom the button strip: **HOME**, **TASK**, **CLOSE**, **OFF**.
+- **HOME** shows the home screen: icons on the bottom screen, the clock and status on the top. Apps start from there.
 - Try:
   1. Type `ls` and `RET` on the keyboard. The output appears on the top screen.
-  2. Tap **+TERM** for a second terminal, type `top`, then tap the `sh 1` tab. The first terminal should be just as you left it. Tap `sh 2` again and `top` is still running.
-  3. Tap **INFO**: memory and the running tasks.
-  4. **CLOSE** ends the front task. **QUIT** ends the desktop and brings the console back.
-5. Tap **SYSMON**: CPU and memory graphs, and each process with its RAM. Tap **WORM**: steer with the D-pad or by tapping the touch pad on the side you want to turn to; A starts and pauses. Switch tabs mid-game and come back: worm pauses itself.
-6. **The clock:** run `date` at the console. It should show the time your DS's own settings hold, not 2000. In desk, tap **SETUP**:
+  2. Tap **HOME**, then **Term** for a second terminal, type `top`, then tap the `sh 1` tab. The first terminal should be just as you left it. Tap `sh 2` again and `top` is still running.
+  3. **CLOSE** ends the front task. On the home screen, **Exit** ends the desktop and brings the console back.
+5. From the home screen, open **Sysmon**: CPU and memory graphs, and each process with its RAM. Open **Worm**: steer with the D-pad or by tapping the touch pad on the side you want to turn to; A starts and pauses. Switch tabs mid-game and come back: worm pauses itself.
+6. **The clock:** run `date` at the console. It should show the time your DS's own settings hold, not 2000. In desk, open **Setup** from the home screen:
    - D-pad left/right (or the keyboard's arrow keys) choose a field, up/down change it, A or RET sets it.
    - It should say "Clock set". If it says "the clock chip refused it", report that.
    - Then switch the DS off and on and run `date` again: the new time should have stuck. `hwclock` reads the clock chip directly.
@@ -80,12 +80,12 @@ Type `desk` and press `RET`.
     - `net get http://example.com/ -` prints the page instead of saving it.
     - A bigger file, to see the speed, for example `net get http://ipv4.download.thinkbroadband.com/1MB.zip` (1 MB; it shows KB so far each second). Expect something like 50 to 150 KB/s.
     - Only `http://` works; an `https://` address says so. Many sites redirect http to https, and then it stops with that message.
-13. **The web browser** (new build, and copy both `out/sd/moose/opt/bin/web` and `net` to the card's `moose/opt/bin`). Join first with `wifi join NAME` in a terminal, then in desk tap **WEB** (top right of the launcher). If two other apps are open, close one first: desk has room for two (it says so in the tab row). If an app can't start, the tab row says why for a few seconds, for example "web: not enough free memory".
+13. **The web browser** (new build, and copy both `out/sd/moose/opt/bin/web` and `net` to the card's `moose/opt/bin`). Join first with `wifi join NAME` in a terminal, then in desk open **Web** from the home screen. If two other apps are open, close one first: desk has room for two (it says so). If an app can't start, desk says why for a few seconds, for example "web: not enough free memory".
     - The start page should show **Moose Web**, a search field and three links. Press Down to move between them (the chosen one turns white on blue, and the bottom line shows where it goes), Left and Right to page.
     - Choose **FrogFind** and press A. The bottom line should go through "getting an address", "looking up frogfind.com" and "loading", then show FrogFind's page.
     - Choose the search field there, press A, type a search with the keyboard (the D-pad and A type, as in a terminal), then Start. Results should load. Open one: FrogFind asks for one "Continue >" first, then the page comes as text.
     - B goes back; Start lets you type an address, such as `info.cern.ch`.
-14. **The text editor** (new build, and copy `out/sd/moose/opt/bin/edit` to the card's `moose/opt/bin`). The launcher's second row is now **EDIT**, **FILES**, **CLOSE**, **QUIT**, **OFF**: CLOSE and QUIT moved right. Tap **EDIT**.
+14. **The text editor** (new build, and copy `out/sd/moose/opt/bin/edit` to the card's `moose/opt/bin`). Open **Edit** from the home screen.
     - It should list the files in `/home`, with `[new file]` at the top (white on blue: chosen). Up and Down choose, A opens, B goes to the folder above.
     - Press A on `[new file]`, type a name such as `todo.txt` (D-pad and A type, as in a terminal), then Start.
     - Type a few lines with the keyboard, by stylus or with the D-pad and A on the green highlight (as in a terminal). RET starts a new line. The keyboard's arrow keys move the cursor (the blue block).
@@ -95,7 +95,7 @@ Type `desk` and press `RET`.
     - Select goes back to the list; the file should be there with its size. With unsaved changes, Select asks first (press it again to leave without saving).
     - In a terminal, `cat /home/todo.txt` shows what you typed. After `poweroff` the card has `moose/home/todo.txt`.
     - If you tap CLOSE (or OFF) with unsaved changes, they're kept in `todo.txt~`.
-15. **The file manager** (new build, and copy `out/sd/moose/opt/bin/files` and `edit` to the card's `moose/opt/bin`). Tap **FILES**.
+15. **The file manager** (new build, and copy `out/sd/moose/opt/bin/files` and `edit` to the card's `moose/opt/bin`). Open **Files** from the home screen.
     - It opens in `/home`: folders first (blue, ending in `/`), then files with their sizes. The top line shows the folder and the card's free space.
     - Up and Down choose (held, they repeat), L and R page, A opens a folder, B goes to the folder above.
     - A on a text file opens it in the editor; Select there comes back to the list.
@@ -103,7 +103,15 @@ Type `desk` and press `RET`.
     - Try: **new folder** `docs`, then choose `todo.txt`, **copy**, open `docs`, X, **paste here**. Then **rename** the copy, and **delete** it (it asks: A yes, B no).
     - A name that's already in the folder is refused rather than overwritten. Folders can be cut and pasted (moved), but not copied, and only empty ones can be deleted.
     - Copy something big (a `net get` download) and watch the "copying: N KB" line; note how long it took.
-- Two apps can run at once (their pictures live in spare video memory); a third button press is ignored.
+16. **The home screen** (new build; the card programs don't change). In desk, tap **HOME**:
+    - Top screen: a big clock, the date, free memory, the card's free space and the open tasks, dark on pale green. The clock should keep time.
+    - Bottom screen: eight icons. Tap one to open it; an app that's already open comes to the front (its name is underlined on the home screen).
+    - The D-pad moves a highlight over the icons and A opens the highlighted one. B goes back to the task in front, Select to the next category.
+    - Tap the right end of the title bar (or **HOME** again) to step through the categories: All, Tools, Net, System, Games.
+    - **TASK** goes back to the front task; in a task, it switches to the next one. **CLOSE** on the home screen only explains itself.
+    - Close the last task: desk goes home by itself. Worm pauses when you go home.
+    - Report how the colors look on the real LCD, and whether any icon is hard to read.
+- Two apps can run at once (their pictures live in spare video memory); desk asks you to close one before a third.
 - The buttons type into the front terminal: the D-pad and A through the green highlight on desk's keyboard, Start Enter, B Backspace, Select Tab, X space, Y `/`. L and R latch Shift and Ctrl. Apps in front (worm, setup) still get the D-pad and A directly.
 
 ## What to report

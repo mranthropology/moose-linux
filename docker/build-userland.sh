@@ -127,17 +127,17 @@ for a in sysmon worm setup; do ln -sf /bin/apps $R/bin/$a; done
 # tabs at x 32, 96, 160, 224, y 12.
 cat > $R/etc/desk.test <<'SCRIPT'
 wait 2500
-tap 127 36
+icon worm
 wait 1500
 state
 press a
 wait 800
-tap 128 180
+tap 128 156
 wait 400
 press a
 log step worm
 wait 2500
-tap 96 36
+icon sysmon
 wait 3000
 state
 log step sysmon
@@ -152,10 +152,10 @@ tap 96 12
 wait 300
 log step paused
 wait 2500
-tap 127 60
+strip close
 wait 2500
 state
-tap 178 36
+icon setup
 wait 1500
 state
 log step setup
@@ -197,9 +197,9 @@ log step dpad
 wait 2500
 tap 160 12
 wait 600
-tap 127 60
+strip close
 wait 1500
-tap 230 36
+icon web
 wait 5000
 log step web
 wait 2500
@@ -220,9 +220,9 @@ log step webedit
 wait 2500
 press select
 wait 500
-tap 127 60
+strip close
 wait 1500
-tap 25 60
+icon edit
 wait 4000
 log step edit
 wait 2500
@@ -245,9 +245,9 @@ press select
 wait 1500
 log step editlist
 wait 2500
-tap 127 60
+strip close
 wait 1500
-tap 76 60
+icon files
 wait 4000
 log step files
 wait 2500

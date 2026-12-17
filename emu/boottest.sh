@@ -187,17 +187,19 @@ if [ $booted = 0 ]; then
   sleep 6; screen drawsynth
 fi
 # 6. desk (Phase 8 milestone 2): terminals on ptys, task switching, Info
-#    desk's keyboard has the kernel keyboard's layout, so the taps match
+#    desk's keyboard has the kernel keyboard's layout, 24 px higher (y 48);
+#    the button strip is at y 168: HOME x 32, TASK 96, CLOSE 160, OFF 224
 taps() { for xy in "$@"; do tap ${xy%,*} ${xy#*,}; sleep 0.3; done; }
-ECHO_HI="72,108 88,156 128,132 168,108 96,180 128,132 152,108 236,132"
-ECHO_TWO="72,108 88,156 128,132 168,108 96,180 104,108 56,108 168,108 236,132"
+ECHO_HI="72,84 88,132 128,108 168,84 96,156 128,108 152,84 236,108"
+ECHO_TWO="72,84 88,132 128,108 168,84 96,156 104,84 56,84 168,84 236,108"
 if [ $booted = 0 ]; then
   taps 80,132 72,108 64,132 160,132 236,132	# d e s k RET
   sleep 4; taps $ECHO_HI; sleep 2; screen desk1
-  tap 32 36; sleep 3; taps $ECHO_TWO; sleep 2; screen desk2	# +TERM
+  tap 32 180; sleep 2; both deskhome; tap 32 44; sleep 3	# HOME, Term
+  taps $ECHO_TWO; sleep 2; screen desk2
   tap 32 12; sleep 2; screen desk3; both deskterm	# tab "sh 1"
-  tap 96 36; sleep 3; screen desk4; both desk	# SYSMON
-  tap 178 60; sleep 3; screen desk5				# QUIT
+  tap 32 180; sleep 1; tap 32 92; sleep 3; screen desk4; both desk	# HOME, Sysmon
+  tap 32 180; sleep 1; tap 224 92; sleep 3; screen desk5	# HOME, Exit
 fi
 # 7. desk apps (Phase 8 milestone 3), driven by desk's script mode
 #    (/etc/desk.test): worm on the touch pad, sysmon, switching, CLOSE
@@ -271,6 +273,15 @@ grep -q '^two$' $T/desk2.txt 2>/dev/null && ! grep -q '^hi$' $T/desk2.txt &&
 check desk-switch $? "second terminal shows 'two'; its tab back to the first shows 'hi'"
 grep -q 'System monitor' $T/desk4.txt 2>/dev/null && grep -q ' desk ' $T/desk4.txt && grep -q 'KB free of' $T/desk4.txt
 check desk-sysmon $? "$(grep -o 'memory.*' $T/desk4.txt 2>/dev/null)"
+# the home view: the status page on top (LCD paper, the clock in ink), the
+# icon grid and the dark button strip below
+top_bg=$(px deskhome 2 100 2>/dev/null); strip_px=$(px deskhome 2 $((192 + 190)) 2>/dev/null)
+clock_min=$(convert $T/deskhome.png -crop 256x48+0+30 -format '%[fx:int(255*minima)]' info: 2>/dev/null)
+icon_min=$(convert $T/deskhome.png -crop 24x24+20+$((192 + 24)) -format '%[fx:int(255*minima)]' info: 2>/dev/null)
+echo "$top_bg" | awk -F, '{exit !($1 > 180 && $2 > 180 && $3 > 120 && $3 < 180)}' &&
+  [ "${clock_min:-255}" -lt 80 ] && [ "${icon_min:-255}" -lt 80 ] &&
+  echo "$strip_px" | awk -F, '{exit !($1 < 60 && $2 < 60 && $3 < 60)}'
+check desk-home $? "HOME: status page $top_bg, clock ink $clock_min, Term icon ink $icon_min, strip $strip_px"
 grep -q 'desk: front=worm tasks=sh 1,worm,' $T/kernel.log && grep -q 'worm   score' $T/worm.txt 2>/dev/null &&
   [ "$(grep -c '' $T/worm.txt)" -gt 3 ]
 check app-worm $? "worm in front, on the pad: $(grep -o 'worm .*' $T/worm.txt 2>/dev/null | sed 's/  */ /g')"

@@ -22,8 +22,10 @@ Tested on a DS Lite with a DSpico flashcart; everything also runs in DeSmuME.
   R latch Shift and Ctrl. At the shell prompt the keyboard's arrow keys edit
   the line: Left and Right move in it, Up and Down bring back earlier
   commands (the last 50, kept in `~/.ash_history`).
-- **Desktop (`desk`):** a PDA-style launcher, terminals, task switching, and
-  small apps: a system monitor, a worm game, a clock and date setup.
+- **Desktop (`desk`):** a PDA-style home screen in LCD greens: a grid of
+  icons on the bottom screen, the clock and status on the top, and a button
+  strip (HOME, TASK, CLOSE, OFF). Terminals, task switching, and small apps:
+  a system monitor, a worm game, a clock and date setup.
 - **Storage:** the flashcart's SD card through its DLDI driver, mounted at
   `/sd` (FAT32). `/home` and `/opt` live on the card; `poweroff` (or desk's
   OFF button) unmounts it cleanly and switches the DS off.
@@ -32,15 +34,15 @@ Tested on a DS Lite with a DSpico flashcart; everything also runs in DeSmuME.
   [lwIP](https://savannah.nongnu.org/projects/lwip/): `net up` (DHCP),
   `net ping HOST`, `net get URL` (http:// downloads). The DS's radio is
   802.11b only, with no WPA; WEP isn't supported yet.
-- **Web browser (`web`, desk's WEB button):** plain http:// pages as text,
+- **Web browser (`web`, desk's Web icon):** plain http:// pages as text,
   links chosen with the D-pad, an address bar and simple search forms.
   https links open through [FrogFind](http://frogfind.com/), which fetches
   them and sends back simple pages.
-- **Text editor (`edit`, desk's EDIT button):** opens on a list of the files
+- **Text editor (`edit`, desk's Edit icon):** opens on a list of the files
   in `/home`; type with the keyboard (stylus, or D-pad and A), Y switches the
   D-pad to moving the cursor, Start saves. Long
   lines wrap; files up to 47 KB.
-- **File manager (`files`, desk's FILES button):** browse folders, with sizes
+- **File manager (`files`, desk's Files icon):** browse folders, with sizes
   and free space; open text files in the editor; rename, copy, cut and paste,
   delete (files and empty folders), new folder.
 

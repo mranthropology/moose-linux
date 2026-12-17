@@ -18,15 +18,20 @@
  *             256x192), so bringing it to the front is one pan and the app
  *             never redraws for a switch.
  *
- * Bottom screen:
- *   y   0-23   tabs, one per task: tap to bring it to the front
- *   y  24-71   launcher: +TERM, SYSMON, WORM, SETUP, WEB; EDIT, FILES, CLOSE
- *              (front task), QUIT, OFF (tap twice: ends the tasks, then init powers
- *              the DS off)
- *   y  72-191  keyboard, the same layout as the kernel's; Shift and Ctrl
- *              latch for the next key. The D-pad moves a highlight over the
- *              keys and A types the highlighted one; Start is RET. An app can ask for a touch pad here
- *              instead.
+ * Bottom screen, in dark ink on a pale LCD green, in two views:
+ *   home   y 0-19 a title bar (the clock; tap its right half for the next
+ *          category of icons), y 20-163 the icons, 4 by 3: tap one, or
+ *          move the highlight with the D-pad and press A. The top screen
+ *          shows the clock and status meanwhile.
+ *   task   y 0-23 tabs, one per task: tap to bring it to the front;
+ *          y 24-47 notes and the clock; y 48-167 the keyboard, laid out as
+ *          the kernel's; Shift and Ctrl latch for the next key. The D-pad
+ *          moves a highlight over the keys and A types the highlighted one;
+ *          Start is RET. An app can ask for a touch pad here instead.
+ *   both   y 168-191 the button strip: HOME (on the home view: the next
+ *          category), TASK (home: back to the front task; task view: the
+ *          next task), CLOSE (the front task), OFF (tap twice: ends the
+ *          tasks, then init powers the DS off).
  *
  * desk -s FILE runs a script of input (tap, press, type, enter, wait, log,
  * state, quit) for tests, like NugDesk's NUGDESK_SCRIPT. Started as
@@ -48,14 +53,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/vfs.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "font4x6.h"
+#include "icons.h"
 #include "../sdk/desk.h"
 
 #define W		256
@@ -74,18 +82,23 @@
 
 /* bottom screen colours, BGR555 with bit 15 (opaque) */
 #define RGB(r, g, b)	(0x8000 | ((b) << 10) | ((g) << 5) | (r))	/* 0-31 */
-#define B_BG		RGB(3, 3, 4)
-#define B_KEY		RGB(9, 9, 11)
-#define B_EDGE		RGB(14, 14, 16)
-#define B_DOWN		RGB(28, 18, 4)
-#define B_LATCH		RGB(6, 12, 24)
-#define B_SEL		RGB(4, 18, 9)
-#define B_FRONT		RGB(6, 12, 24)
-#define B_TEXT		RGB(31, 31, 31)
-#define B_DIM		RGB(18, 18, 20)
-#define B_QUIT		RGB(20, 5, 5)
-#define B_OFF		RGB(12, 3, 3)
-#define B_SURE		RGB(31, 8, 4)
+/* an LCD look: dark ink on pale green-grey (the top screen's T_ colors match) */
+#define B_BG		RGB(25, 25, 19)		/* paper */
+#define B_INK		RGB(4, 4, 3)
+#define B_MID		RGB(13, 13, 10)
+#define B_KEY		B_BG
+#define B_EDGE		B_INK
+#define B_TEXT		B_INK
+#define B_DOWN		B_INK			/* a key held: inverted */
+#define B_SEL		B_MID			/* the D-pad's highlight */
+#define B_LATCH		RGB(19, 19, 14)		/* Shift or Ctrl latched */
+#define B_FRONT		B_INK
+#define B_DIM		B_MID
+#define B_PAD		RGB(22, 22, 17)
+/* the top screen's status page, from the palette() cube: 16 + 36r + 6g + b */
+#define T_BG		(16 + 36 * 4 + 6 * 4 + 3)	/* 204,204,153 */
+#define T_INK		(232 + 2)			/* grey 28 */
+#define T_MID		(16 + 36 * 2 + 6 * 2 + 1)	/* 102,102,51 */
 
 static volatile unsigned short *top, *bot;	/* halfword access only */
 static int fb0 = -1, fb1 = -1, tty = -1;
@@ -120,6 +133,8 @@ struct task {
 
 static struct task tasks[MAX_TASKS];
 static int front = -1;			/* index into tasks, or -1 */
+static int home;			/* the home view: the top shows status */
+#define ON_TOP(t)	(!home && (t) == &tasks[front])
 static int term_count;
 
 /* ---- drawing: top screen (8 bpp, 512-byte rows) ---- */
@@ -147,12 +162,6 @@ static void top_clear_rows(int y, int n)
 	for (r = 0; r < n; r++, p += 128)	/* 128 words a row (512 B) */
 		for (i = 0; i < 64; i++)
 			p[i] = 0;
-}
-
-static void top_text(int col, int row, const char *s, int fg)
-{
-	for (; *s && col < COLS; s++, col++)
-		top_glyph(col, base + row * 6, (unsigned char)*s, fg, C_BLACK);
 }
 
 static void pan(int x, int y)
@@ -199,14 +208,14 @@ static void bot_button(int x, int y, int w, int h, const char *label,
 	bot_fill(x, y, w, h, B_EDGE);
 	bot_fill(x + 1, y + 1, w - 2, h - 2, fill);
 	bot_text(x + (w - 8 * (int)strlen(label)) / 2, y + (h - 12) / 2,
-		 label, B_TEXT);
+		 label, fill == B_INK || fill == B_MID ? B_BG : B_TEXT);
 }
 
 /* ---- keyboard (the kernel keyboard's layout, sending bytes) ---- */
 
 #define UNIT	8
 #define KEY_ROW	24
-#define KB_Y	72
+#define KB_Y	48
 #define KB_ROWS	5
 
 enum { K_CHAR, K_SHIFT, K_CTRL, K_SEQ };
@@ -332,7 +341,7 @@ static void term_clear(struct task *t, int row, int from, int to)
 	for (c = from; c < to; c++) {
 		t->ch[row][c] = ' ';
 		t->fg[row][c] = C_GREY;
-		if (t == &tasks[front])
+		if (ON_TOP(t))
 			term_draw_cell(t, c, row);
 	}
 }
@@ -343,7 +352,7 @@ static void term_scroll(struct task *t)
 	memmove(t->fg[0], t->fg[1], (ROWS - 1) * COLS);
 	memset(t->ch[ROWS - 1], ' ', COLS);
 	memset(t->fg[ROWS - 1], C_GREY, COLS);
-	if (t != &tasks[front])
+	if (!ON_TOP(t))
 		return;
 	if (base + 6 + H > VYRES) {
 		term_redraw(t);			/* back to the top of VRAM */
@@ -457,7 +466,7 @@ static void term_put(struct task *t, unsigned char c)
 	}
 	t->ch[t->cy][t->cx] = c;
 	t->fg[t->cy][t->cx] = t->color;
-	if (t == &tasks[front])
+	if (ON_TOP(t))
 		term_draw_cell(t, t->cx, t->cy);
 	t->cx++;
 }
@@ -653,13 +662,20 @@ static void app_read(struct task *t)
 
 /* ---- tasks ---- */
 
+static void go_home(void);
+static void draw_bottom(void);
+
 static void show_front(void)
 {
 	if (front < 0) {
-		pan(0, 0);
-		top_clear_rows(0, H);
-		top_text(1, 1, "No tasks. Tap +TERM for a shell.", C_GREY);
-	} else if (tasks[front].kind == T_TERM) {
+		go_home();
+		return;
+	}
+	if (home) {
+		home = 0;
+		draw_bottom();
+	}
+	if (tasks[front].kind == T_TERM) {
 		term_redraw(&tasks[front]);
 		term_cursor(&tasks[front], 1);
 	} else {
@@ -745,7 +761,8 @@ static void start_term(void)
 	set_front(i);
 }
 
-/* a note in place of the tabs for a few seconds: why an app didn't start */
+/* a note for a few seconds (home: in the title bar; a task: under the
+ * tabs): why an app didn't start */
 static char note[40];
 static unsigned int note_until;		/* 0: no note */
 static void kmsg(const char *a, const char *b);
@@ -754,7 +771,7 @@ static void set_note(const char *s)
 {
 	snprintf(note, sizeof(note), "%s", s);
 	note_until = (now_ms() + 5000) | 1;
-	kmsg("couldn't start ", note);
+	kmsg("note: ", note);
 	draw_tabs();
 }
 
@@ -868,6 +885,8 @@ static void end_task(struct task *t)
 	}
 }
 
+static void draw_grid(void);
+
 static void task_gone(int i)
 {
 	struct task *t = &tasks[i];
@@ -880,12 +899,19 @@ static void task_gone(int i)
 	t->kind = T_FREE;
 	if (front != i) {
 		draw_tabs();
+		if (home)
+			draw_grid();
 		return;
 	}
 	for (j = 0; j < MAX_TASKS; j++)
 		if (tasks[j].kind != T_FREE)
 			next = j;
 	front = -1;
+	if (home) {			/* stay home; TASK goes to the next one */
+		front = next;
+		draw_grid();
+		return;
+	}
 	set_front(next);
 }
 
@@ -913,42 +939,212 @@ static void reap(void)
 			}
 }
 
-/* ---- bottom screen: tabs, launcher, keyboard or pad ---- */
+/* ---- bottom screen: home view, task view, button strip ---- */
 
-#define TAB_W	64
-#define TAB_H	24
-#define LAUNCH_Y	24
-#define LAUNCH_H	48		/* two rows of 24 */
-#define B_PAD		RGB(5, 6, 8)
+#define TAB_W		64
+#define TAB_H		24
+#define INFO_Y		24		/* task view: notes and the clock */
+#define TITLE_H		20		/* home view */
+#define GRID_Y		20
+#define CELL_W		64
+#define CELL_H		48
+#define STRIP_Y		168
+#define STRIP_W		64
 
-/*
- * row 1: five starters, 51 px each;
- * row 2: EDIT and FILES, then CLOSE, QUIT and OFF, 51 px each
- * (WEB, EDIT and FILES run from the card: /opt/bin)
- */
-#define N_LAUNCH	5
-#define LAUNCH_W	51
-static const char *const launch[N_LAUNCH] = { "+TERM", "SYSMON", "WORM", "SETUP", "WEB" };
-#define ROW2_W		51
+enum { I_APP, I_TERM, I_EXIT };
+
+struct icon {
+	const char *label, *path;
+	int kind, cat;
+	const unsigned char *pic;	/* icons.h */
+};
+
+static const char *const cats[] = { "All", "Tools", "Net", "System", "Games" };
+#define N_CATS		5
+static const struct icon icons[] = {
+	{ "Term", NULL, I_TERM, 1, pic_term },
+	{ "Edit", "/opt/bin/edit", I_APP, 1, pic_edit },
+	{ "Files", "/opt/bin/files", I_APP, 1, pic_files },
+	{ "Web", "/opt/bin/web", I_APP, 2, pic_web },
+	{ "Sysmon", "/bin/sysmon", I_APP, 3, pic_sysmon },
+	{ "Setup", "/bin/setup", I_APP, 3, pic_setup },
+	{ "Worm", "/bin/worm", I_APP, 4, pic_worm },
+	{ "Exit", NULL, I_EXIT, 3, pic_exit },	/* leave desk for the console */
+};
+#define N_ICONS		((int)(sizeof(icons) / sizeof(icons[0])))
+
+static int cat;				/* 0: all */
+static int home_sel = -1;		/* the D-pad's icon, -1: not shown yet */
 static unsigned int off_armed;	/* when OFF was tapped once; 0: not armed */
 
-static void draw_row2(void)
+/* the icons in the category, in order; returns how many */
+static int shown_icons(int *list)
 {
-	bot_button(0, LAUNCH_Y + 24, ROW2_W, 24, "EDIT", B_KEY);
-	bot_button(ROW2_W, LAUNCH_Y + 24, ROW2_W, 24, "FILES", B_KEY);
-	bot_button(2 * ROW2_W, LAUNCH_Y + 24, ROW2_W, 24, "CLOSE", B_KEY);
-	bot_button(3 * ROW2_W, LAUNCH_Y + 24, ROW2_W, 24, "QUIT", B_QUIT);
-	bot_button(4 * ROW2_W, LAUNCH_Y + 24, W - 4 * ROW2_W, 24,
-		   off_armed ? "SURE?" : "OFF", off_armed ? B_SURE : B_OFF);
+	int i, n = 0;
+
+	for (i = 0; i < N_ICONS; i++)
+		if (!cat || icons[i].cat == cat)
+			list[n++] = i;
+	return n;
+}
+
+static int running(const struct icon *ic)
+{
+	int i;
+
+	for (i = 0; ic->path && i < MAX_TASKS; i++)
+		if (tasks[i].kind == T_APP && !strcmp(tasks[i].path, ic->path))
+			return 1;
+	return 0;
+}
+
+static void bot_pic(int x, int y, const unsigned char *pic,
+		    unsigned short ink, unsigned short paper)
+{
+	int r, c;
+
+	for (r = 0; r < 24; r++)
+		for (c = 0; c < 24; c++)
+			bot[(y + r) * W + x + c] =
+				pic[r * 3 + c / 8] & (0x80 >> c % 8) ? ink : paper;
+}
+
+static void draw_icon(int pos)
+{
+	int list[N_ICONS], n = shown_icons(list);
+	int x = pos % 4 * CELL_W, y = GRID_Y + pos / 4 * CELL_H, lw;
+	unsigned short paper = pos == home_sel ? B_INK : B_BG;
+	unsigned short ink = pos == home_sel ? B_BG : B_INK;
+	const struct icon *ic;
+
+	bot_fill(x, y, CELL_W, CELL_H, B_BG);
+	if (pos >= n)
+		return;
+	ic = &icons[list[pos]];
+	lw = 8 * strlen(ic->label);
+	bot_fill(x + 2, y + 1, CELL_W - 4, CELL_H - 2, paper);
+	bot_pic(x + 20, y + 4, ic->pic, ink, paper);
+	bot_text(x + (CELL_W - lw) / 2, y + 31, ic->label, ink);
+	if (running(ic))			/* underlined: open already */
+		bot_fill(x + (CELL_W - lw) / 2, y + 44, lw, 1, ink);
+}
+
+/*
+ * The date and time from time(), in the system's time (UTC, as set by
+ * setup), without localtime() and strftime(): they'd add kilobytes to the
+ * ROM image, which sits in RAM. Days to a date: H. Hinnant's civil_from_days.
+ */
+struct when { int y, mon, d, wday, h, min; };
+
+static void when_now(struct when *w)
+{
+	long t = (long)time(NULL), days = t / 86400, era, doe, yoe, doy, mp;
+
+	w->h = t % 86400 / 3600;
+	w->min = t % 3600 / 60;
+	w->wday = (days + 4) % 7;		/* 1970-01-01 was a Thursday */
+	days += 719468;
+	era = days / 146097;
+	doe = days - era * 146097;
+	yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+	mp = (5 * doy + 2) / 153;
+	w->d = doy - (153 * mp + 2) / 5 + 1;
+	w->mon = mp < 10 ? mp + 3 : mp - 9;
+	w->y = yoe + era * 400 + (w->mon <= 2);
+}
+
+static void clock_text(char *s, int n)
+{
+	struct when w;
+
+	when_now(&w);
+	snprintf(s, n, "%d:%02d", w.h, w.min);
+}
+
+static char title_clock[8];
+
+static void draw_title(void)
+{
+	char c[8], s[16];
+
+	bot_fill(0, 0, W, TITLE_H, B_BG);
+	bot_fill(0, TITLE_H - 1, W, 1, B_INK);
+	if (note_until) {
+		bot_text(4, 4, note, B_INK);
+		return;
+	}
+	bot_fill(0, 0, 52, TITLE_H - 1, B_INK);	/* the title, as a tab */
+	bot_text(10, 4, "Home", B_BG);
+	clock_text(c, sizeof(c));
+	strcpy(title_clock, c);
+	bot_text(108, 4, c, B_INK);
+	snprintf(s, sizeof(s), "v %s", cats[cat]);
+	bot_text(W - 4 - 8 * strlen(s), 4, s, B_INK);
+}
+
+static void draw_strip(void)
+{
+	static const char *const lab[4] = { "HOME", "TASK", "CLOSE", "OFF" };
+	int i;
+
+	bot_fill(0, STRIP_Y, W, H - STRIP_Y, B_INK);
+	for (i = 0; i < 4; i++) {
+		const char *t = i == 3 && off_armed ? "SURE?" : lab[i];
+		int x = i * STRIP_W;
+
+		if (i == 3 && off_armed)
+			bot_fill(x + 2, STRIP_Y + 2, STRIP_W - 4, H - STRIP_Y - 4, B_BG);
+		else if (i)
+			bot_fill(x, STRIP_Y + 5, 1, H - STRIP_Y - 10, B_MID);
+		bot_text(x + (STRIP_W - 8 * strlen(t)) / 2, STRIP_Y + 6, t,
+			 i == 3 && off_armed ? B_INK : B_BG);
+	}
+}
+
+/* task view, y 24-47: a note, or free memory and the clock */
+static int mem_free_kb(void)
+{
+	char b[160], *p;
+	int fd = open("/proc/meminfo", O_RDONLY), n;
+
+	if (fd < 0)
+		return -1;
+	n = read(fd, b, sizeof(b) - 1);
+	close(fd);
+	b[n > 0 ? n : 0] = 0;
+	p = strstr(b, "MemFree:");
+	return p ? atoi(p + 8) : -1;
+}
+
+static char info_shown[40], info_clock[8];
+
+static void draw_info(int force)
+{
+	char s[40], c[8];
+
+	c[0] = 0;
+	if (note_until) {
+		snprintf(s, sizeof(s), "%s", note);
+	} else {
+		clock_text(c, sizeof(c));
+		snprintf(s, sizeof(s), "%d KB free", mem_free_kb());
+	}
+	if (!force && !strcmp(s, info_shown) && !strcmp(c, info_clock))
+		return;
+	strcpy(info_shown, s);
+	strcpy(info_clock, c);
+	bot_fill(0, INFO_Y, W, KB_Y - INFO_Y, B_BG);
+	bot_text(note_until ? 0 : 4, INFO_Y + 6, s, note_until ? B_INK : B_MID);
+	bot_text(W - 4 - 8 * strlen(c), INFO_Y + 6, c, B_MID);
 }
 
 static void draw_tabs(void)
 {
 	int i;
 
-	if (note_until) {
-		bot_fill(0, 0, W, TAB_H, B_BG);
-		bot_text(4, (TAB_H - 12) / 2, note, B_TEXT);
+	if (home) {
+		draw_title();
 		return;
 	}
 	for (i = 0; i < MAX_TASKS; i++) {
@@ -958,6 +1154,7 @@ static void draw_tabs(void)
 			bot_button(i * TAB_W, 0, TAB_W, TAB_H, tasks[i].name,
 				   i == front ? B_FRONT : B_KEY);
 	}
+	draw_info(1);
 }
 
 static int pad_shown = -1;
@@ -967,30 +1164,136 @@ static void draw_input(void)
 	int pad = front >= 0 && tasks[front].kind == T_APP &&
 		  tasks[front].input == DK_PAD;
 
-	if (pad == pad_shown)
+	if (home || pad == pad_shown)
 		return;
 	pad_shown = pad;
 	if (pad) {
-		bot_fill(0, KB_Y, W, H - KB_Y, B_EDGE);
-		bot_fill(1, KB_Y + 1, W - 2, H - KB_Y - 2, B_PAD);
+		bot_fill(0, KB_Y, W, DK_PAD_H, B_EDGE);
+		bot_fill(1, KB_Y + 1, W - 2, DK_PAD_H - 2, B_PAD);
 		bot_text(W / 2 - 36, KB_Y + 54, "touch pad", B_DIM);
 	} else {
 		draw_keyboard();
 	}
 }
 
-static void draw_bottom(void)
+static void draw_grid(void)
 {
 	int i;
 
+	for (i = 0; i < 12; i++)
+		draw_icon(i);
+}
+
+static void draw_bottom(void)
+{
 	bot_fill(0, 0, W, H, B_BG);
-	draw_tabs();
-	for (i = 0; i < N_LAUNCH; i++)
-		bot_button(i * LAUNCH_W, LAUNCH_Y, i < N_LAUNCH - 1 ? LAUNCH_W :
-			   W - i * LAUNCH_W, 24, launch[i], B_KEY);
-	draw_row2();
-	pad_shown = -1;
-	draw_input();
+	if (home) {
+		draw_title();
+		draw_grid();
+	} else {
+		draw_tabs();
+		pad_shown = -1;
+		draw_input();
+	}
+	draw_strip();
+}
+
+/* ---- top screen at home: the clock and status ---- */
+
+/* text at s times the font size; x and s even (VRAM takes halfwords) */
+static void top_big(int x, int y, const char *str, int sc, int fg, int bg)
+{
+	for (; *str; str++, x += 4 * sc) {
+		const unsigned char *g = font4x6 + (unsigned char)*str * 6;
+		int r, i, k;
+
+		for (r = 0; r < 6 * sc; r++) {
+			volatile unsigned short *p = top + (y + r) * 256 + x / 2;
+			int bits = g[r / sc] >> 4;
+
+			for (i = 0; i < 4; i++) {
+				unsigned short v = bits & (8 >> i) ? fg : bg;
+
+				v |= v << 8;
+				for (k = 0; k < sc / 2; k++)
+					*p++ = v;
+			}
+		}
+	}
+}
+
+static void top_band(int y, int h, int c)
+{
+	int r, i;
+
+	for (r = y; r < y + h; r++)
+		for (i = 0; i < 128; i++)
+			top[r * 256 + i] = c | c << 8;
+}
+
+#define N_STATUS	6
+static char status_shown[N_STATUS][34];
+
+/* the status page on the left half of the top bitmap (a front terminal
+ * redraws it when it comes back); only lines that changed are drawn */
+static void draw_status(int force)
+{
+	static const struct { int y, sc; } at[N_STATUS] = {
+		{ 4, 2 }, { 30, 8 }, { 86, 2 }, { 118, 2 }, { 136, 2 }, { 154, 2 },
+	};
+	static const char days[] = "SunMonTueWedThuFriSat";
+	static const char mons[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+	char l[N_STATUS][34];
+	struct when w;
+	struct statfs sf;
+	int i, n;
+
+	if (force) {
+		pan(0, 0);
+		top_band(0, H, T_BG);
+		top_band(22, 1, T_INK);
+		memset(status_shown, 0, sizeof(status_shown));
+	}
+	when_now(&w);
+	snprintf(l[0], sizeof(l[0]), "Moose Linux");
+	snprintf(l[1], sizeof(l[1]), "%02d:%02d", w.h, w.min);
+	snprintf(l[2], sizeof(l[2]), "%.3s %d %.3s %d", days + 3 * w.wday,
+		 w.d, mons + 3 * (w.mon - 1), w.y);
+	snprintf(l[3], sizeof(l[3]), "memory %d KB free", mem_free_kb());
+	if (!statfs("/sd", &sf) && sf.f_type == 0x4d44)	/* FAT: the card */
+		snprintf(l[4], sizeof(l[4]), "card   %lu KB free",
+			 (unsigned long)((unsigned long long)sf.f_bavail *
+					 sf.f_bsize / 1024));
+	else
+		snprintf(l[4], sizeof(l[4]), "card   none");
+	strcpy(l[5], "tasks  ");
+	for (i = 0, n = 0; i < MAX_TASKS; i++)
+		if (tasks[i].kind != T_FREE && strlen(l[5]) + 9 < sizeof(l[5])) {
+			if (n++)
+				strcat(l[5], ", ");
+			strcat(l[5], tasks[i].name);
+		}
+	if (!n)
+		strcat(l[5], "none");
+	for (i = 0; i < N_STATUS; i++) {
+		int w = 4 * at[i].sc * strlen(l[i]);
+
+		if (!strcmp(l[i], status_shown[i]))
+			continue;
+		top_band(at[i].y, 6 * at[i].sc, T_BG);
+		top_big(i < 3 ? (W - w) / 2 & ~1 : 16, at[i].y, l[i], at[i].sc,
+			i == 0 ? T_MID : T_INK, T_BG);
+		strcpy(status_shown[i], l[i]);
+	}
+}
+
+static void go_home(void)
+{
+	if (front >= 0 && !home)
+		app_event(&tasks[front], DK_EV_SHOW, 0, 0, 0, 0);
+	home = 1;
+	draw_bottom();
+	draw_status(1);
 }
 
 /* ---- input ---- */
@@ -1059,48 +1362,129 @@ static void power_off(void)
 	for (i = 0; i < MAX_TASKS; i++)
 		if (tasks[i].kind != T_FREE)
 			end_task(&tasks[i]);
-	bot_fill(0, KB_Y, W, H - KB_Y, B_BG);
-	bot_text(W / 2 - 52, KB_Y + 54, "switching off...", B_TEXT);
+	bot_fill(0, TITLE_H, W, STRIP_Y - TITLE_H, B_BG);
+	bot_text(W / 2 - 64, 90, "switching off...", B_TEXT);
 	sync();
 	kill(1, SIGUSR2);
 }
 
-static void launcher(int x, int y)
+static void open_icon(const struct icon *ic)
 {
-	int was_armed = off_armed != 0;
+	if (ic->kind == I_TERM)
+		start_term();
+	else if (ic->kind == I_EXIT)
+		quit = 1;
+	else
+		start_app(ic->path);	/* if it's open, it comes to the front */
+}
 
-	if (y >= LAUNCH_Y + 24 && x >= 4 * ROW2_W) {	/* OFF: twice in 3 s */
+static void next_category(void)
+{
+	cat = (cat + 1) % N_CATS;
+	home_sel = -1;
+	draw_title();
+	draw_grid();
+}
+
+/* TASK: from home, back to the front task (a shell if there's none);
+ * in the task view, the next task along */
+static void next_task(void)
+{
+	int i, j;
+
+	if (home || front < 0) {
+		if (front >= 0)
+			set_front(front);
+		else
+			start_term();
+		return;
+	}
+	for (i = 1; i < MAX_TASKS; i++) {
+		j = (front + i) % MAX_TASKS;
+		if (tasks[j].kind != T_FREE) {
+			set_front(j);
+			return;
+		}
+	}
+}
+
+static void strip_tap(int x)
+{
+	int b = x / STRIP_W;
+
+	if (b == 3) {				/* OFF: twice in 3 s */
 		if (off_armed && now_ms() - off_armed < 3000) {
 			power_off();
 			return;
 		}
 		off_armed = now_ms() | 1;
-		draw_row2();
+		draw_strip();
 		return;
 	}
-	off_armed = 0;
-	if (was_armed)
-		draw_row2();
-	if (y >= LAUNCH_Y + 24) {
-		if (x < ROW2_W) {
-			start_app("/opt/bin/edit");
-		} else if (x < 2 * ROW2_W) {
-			start_app("/opt/bin/files");
-		} else if (x < 3 * ROW2_W) {
-			if (front >= 0)
-				end_task(&tasks[front]);
-		} else {
-			quit = 1;
-		}
+	if (b == 0) {
+		if (home)
+			next_category();	/* HOME again, as on a PDA */
+		else
+			go_home();
+	} else if (b == 1) {
+		next_task();
+	} else if (home) {
+		set_note("CLOSE ends the task in front");
+	} else if (front >= 0) {
+		end_task(&tasks[front]);
+	}
+}
+
+static void home_tap(int x, int y)
+{
+	int list[N_ICONS], n = shown_icons(list), pos;
+
+	if (y < TITLE_H) {
+		if (x >= W / 2)
+			next_category();
 		return;
 	}
-	switch (x / LAUNCH_W) {
-	case 0: start_term(); break;
-	case 1: start_app("/bin/sysmon"); break;
-	case 2: start_app("/bin/worm"); break;
-	case 3: start_app("/bin/setup"); break;
-	default: start_app("/opt/bin/web"); break;
+	pos = (y - GRID_Y) / CELL_H * 4 + x / CELL_W;
+	if (y < GRID_Y + 3 * CELL_H && pos < n)
+		open_icon(&icons[list[pos]]);
+}
+
+/* the D-pad moves the highlight, A opens; B goes back to the front task,
+ * Select to the next category */
+static void home_button(int code, int value)
+{
+	int list[N_ICONS], n = shown_icons(list), old = home_sel, s = home_sel;
+
+	if (!value)
+		return;
+	if (code == BTN_A) {
+		if (value == 1 && s >= 0 && s < n)
+			open_icon(&icons[list[s]]);
+		else if (s < 0)
+			s = 0;
+	} else if (code == KEY_BACKSPACE && value == 1) {
+		next_task();
+		return;
+	} else if (code == KEY_TAB && value == 1) {
+		next_category();
+		return;
+	} else if (s < 0) {
+		s = 0;			/* the first move only shows it */
+	} else if (code == BTN_DPAD_LEFT) {
+		s = (s + n - 1) % n;
+	} else if (code == BTN_DPAD_RIGHT) {
+		s = (s + 1) % n;
+	} else if (code == BTN_DPAD_UP) {
+		s = s >= 4 ? s - 4 : s;
+	} else if (code == BTN_DPAD_DOWN) {
+		s = s + 4 < n ? s + 4 : s;
 	}
+	if (!home || s == old)
+		return;
+	home_sel = s;
+	if (old >= 0)
+		draw_icon(old);
+	draw_icon(s);
 }
 
 /* a key goes down, by the stylus or A: latch Shift/Ctrl, or send it */
@@ -1191,7 +1575,8 @@ static void touch(int pen, int x, int y)
 	const struct key *k;
 
 	/* the pad gets the whole stroke: press, moves and release */
-	if (a && a->input == DK_PAD && (on_pad || (pen && !was && y >= KB_Y))) {
+	if (!home && a && a->input == DK_PAD &&
+	    (on_pad || (pen && !was && y >= KB_Y && y < STRIP_Y))) {
 		on_pad = pen;
 		was = pen;
 		app_event(a, DK_EV_TOUCH, pen, 0, x, clampi(y - KB_Y, 0, DK_PAD_H - 1));
@@ -1207,6 +1592,18 @@ static void touch(int pen, int x, int y)
 	if (was)
 		return;				/* act on the press only */
 	was = 1;
+	if (off_armed && !(y >= STRIP_Y && x >= 3 * STRIP_W)) {
+		off_armed = 0;			/* any other tap disarms OFF */
+		draw_strip();
+	}
+	if (y >= STRIP_Y) {
+		strip_tap(x);
+		return;
+	}
+	if (home) {
+		home_tap(x, y);
+		return;
+	}
 	if (y < TAB_H) {
 		int i = x / TAB_W;
 
@@ -1214,11 +1611,7 @@ static void touch(int pen, int x, int y)
 			set_front(i);
 		return;
 	}
-	if (y < LAUNCH_Y + LAUNCH_H) {
-		launcher(x, y);
-		return;
-	}
-	if (pad_shown)
+	if (y < KB_Y || pad_shown)
 		return;
 	k = key_at(x, y);
 	if (k && !held)
@@ -1243,6 +1636,10 @@ static void button(int code, int value)
 	struct task *a = front_app();
 	unsigned int i;
 
+	if (home) {
+		home_button(code, value);
+		return;
+	}
 	for (i = 0; i < sizeof(map) / sizeof(map[0]); i++)
 		if (map[i].code == code)
 			break;
@@ -1332,6 +1729,33 @@ static void run_script(void)
 
 			touch(1, x, y);
 			touch(0, x, y);
+		} else if (!strncmp(line, "icon ", 5)) {	/* HOME, then the icon */
+			int list[N_ICONS], n, pos, x, y;
+
+			if (!home) {
+				touch(1, STRIP_W / 2, STRIP_Y + 12);
+				touch(0, STRIP_W / 2, STRIP_Y + 12);
+			}
+			if (cat) {
+				cat = 0;
+				draw_bottom();
+			}
+			n = shown_icons(list);
+			for (pos = 0; pos < n; pos++)
+				if (!strcasecmp(icons[list[pos]].label, arg)) {
+					x = pos % 4 * CELL_W + CELL_W / 2;
+					y = GRID_Y + pos / 4 * CELL_H + CELL_H / 2;
+					touch(1, x, y);
+					touch(0, x, y);
+				}
+		} else if (!strncmp(line, "strip ", 6)) {	/* home task close off */
+			static const char *const b[4] = { "home", "task", "close", "off" };
+
+			for (i = 0; i < 4; i++)
+				if (!strcmp(arg, b[i])) {
+					touch(1, i * STRIP_W + STRIP_W / 2, STRIP_Y + 12);
+					touch(0, i * STRIP_W + STRIP_W / 2, STRIP_Y + 12);
+				}
 		} else if (!strncmp(line, "press ", 6)) {
 			for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
 				if (!strcmp(arg, names[i].name)) {
@@ -1507,6 +1931,7 @@ int main(int argc, char **argv)
 	int slot[2 + MAX_TASKS];
 	struct input_event ev[16];
 	int touch_fd, keys_fd, x = 0, y = 0, pen = 0, i;
+	unsigned int tick = 0;
 	size_t top_len;
 	char buf[256];
 
@@ -1586,6 +2011,21 @@ int main(int argc, char **argv)
 			note_until = 0;
 			draw_tabs();
 		}
+		if (now - tick >= 1000) {
+			char c[8];
+
+			tick = now;
+			clock_text(c, sizeof(c));
+			if (home) {
+				draw_status(0);
+				if (strcmp(c, title_clock)) {
+					strcpy(title_clock, c);
+					draw_title();
+				}
+			} else {
+				draw_info(0);
+			}
+		}
 		for (i = 0; i < MAX_TASKS; i++)
 			if (tasks[i].kind == T_APP && tasks[i].kill_at &&
 			    (int)(now - tasks[i].kill_at) >= 0) {
@@ -1610,11 +2050,11 @@ int main(int argc, char **argv)
 				n = read(t->fd, buf, sizeof(buf));
 				if (n <= 0)
 					continue;	/* EIO once the shell is gone */
-				if (t == &tasks[front])
+				if (ON_TOP(t))
 					term_cursor(t, 0);
 				for (j = 0; j < n; j++)
 					term_put(t, buf[j]);
-				if (t == &tasks[front])
+				if (ON_TOP(t))
 					term_cursor(t, 1);
 				continue;
 			}
