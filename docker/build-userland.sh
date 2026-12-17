@@ -91,8 +91,10 @@ ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -Wno-address $XIPFLAGS 
 # web: the text browser, a desk app on netlib, also on the card. 16 KB of
 # stack (FLAT's default is 4 KB) for its address handling.
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -Wno-address $XIPFLAGS -I$U/net -I$L/include -Wl,-elf2flt=-s16384 -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/web $U/web/web.c $U/web/page.c $U/net/netlib.c $U/sdk/libdesk.c $LWIP_C
-# edit: the text editor, a desk app on the card too
-${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/edit $U/edit/edit.c $U/sdk/libdesk.c
+# edit and files: the text editor and the file manager, desk apps on the card too
+for a in edit files; do
+  ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/$a $U/$a/$a.c $U/sdk/libdesk.c
+done
 rm -f /out/sd/moose/opt/bin/*.gdb
 # desk: the desktop (Phase 8 milestone 2). Its font is the kernel's MINI4x6.
 F=$W/linux-7.3.9/lib/fonts/font_mini_4x6.c
@@ -108,7 +110,7 @@ ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt 
 for a in sysmon worm setup; do ln -sf /bin/apps $R/bin/$a; done
 # desktest: desk driven by a script of input (the boot test runs it). Taps are
 # bottom-screen pixels: launcher row 1 at y 36, x 25 (+TERM), 76 (SYSMON),
-# 127 (WORM), 178 (SETUP), 230 (WEB); row 2 at y 60, x 32 (EDIT), 96 (CLOSE), 160 (QUIT), 224 (OFF);
+# 127 (WORM), 178 (SETUP), 230 (WEB); row 2 at y 60, x 25 (EDIT), 76 (FILES), 127 (CLOSE), 178 (QUIT), 230 (OFF);
 # tabs at x 32, 96, 160, 224, y 12.
 cat > $R/etc/desk.test <<'SCRIPT'
 wait 2500
@@ -137,7 +139,7 @@ tap 96 12
 wait 300
 log step paused
 wait 2500
-tap 96 60
+tap 127 60
 wait 2500
 state
 tap 178 36
@@ -182,7 +184,7 @@ log step dpad
 wait 2500
 tap 160 12
 wait 600
-tap 96 60
+tap 127 60
 wait 1500
 tap 230 36
 wait 5000
@@ -205,9 +207,9 @@ log step webedit
 wait 2500
 press select
 wait 500
-tap 96 60
+tap 127 60
 wait 1500
-tap 32 60
+tap 25 60
 wait 4000
 log step edit
 wait 2500
@@ -230,8 +232,88 @@ press select
 wait 1500
 log step editlist
 wait 2500
+tap 127 60
+wait 1500
+tap 76 60
+wait 4000
+log step files
+wait 2500
+press x
+press down
+press down
+press down
+press down
+press down
+press down
+press a
+wait 300
+type docs
+press start
+wait 1000
+press down
+press x
+press down
+press down
+press a
+wait 300
+press up
+press a
+wait 1000
+press x
+press down
+press down
+press down
+press down
+press a
+wait 1500
+log step filescopy
+wait 2500
+press x
+press down
+press a
+wait 300
+type copy.txt
+press start
+wait 1000
+log step filesrename
+wait 2500
+press a
+wait 3000
+log step filesedit
+wait 2500
+press select
+wait 2000
+log step filesback
+wait 2500
+press b
+wait 1000
+press x
+press down
+press down
+press down
+press down
+press down
+press down
+press a
+wait 300
+type old
+press start
+wait 1000
+press x
+press down
+press down
+press down
+press down
+press down
+press a
+wait 300
+press a
+wait 1000
+log step filesdel
+wait 2500
 quit
 SCRIPT
+[ $(wc -c < $R/etc/desk.test) -lt 4096 ] || { echo "FAIL: desk.test is over desk's 4 KB script buffer"; exit 1; }
 ln -sf /bin/desk $R/bin/desktest
 ln -sf /bin/desk $R/bin/padtest
 for b in desk apps; do

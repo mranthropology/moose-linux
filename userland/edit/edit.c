@@ -21,7 +21,9 @@
  * they go to NAME~ instead. Files up to 48 KB; text only.
  *
  * Like web, it runs from the card (/opt/bin/edit); desk's EDIT button
- * starts it. "edit FILE" from desk would open FILE straight away.
+ * starts it. files runs "edit FILE" on its own desk pipes: then Select
+ * goes back to files (exit 0), a file edit can't open exits 2, and desk
+ * closing it exits 3 so that files closes too.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -183,6 +185,7 @@ static int modified, is_new;
 static int top;				/* the first row shown */
 static int goal = -1;			/* column Up/Down aim for */
 static int leave_armed;			/* Select pressed once with changes */
+static int from_files, done;		/* run by files; Select ends edit */
 
 static char dir[PATH_MAX_] = "/home";
 static char names[6144];
@@ -233,6 +236,7 @@ static void draw_status(void)
 {
 	const char *help = mode == M_LIST ?
 		"A open  B folder up  L/R page" :
+		from_files ? "Start save  Select back  B del  X del>  Y line start/end" :
 		"Start save  Select list  B del  X del>  Y line start/end";
 
 	if (prompt[0]) {
@@ -834,6 +838,10 @@ static void edit_key(int c)
 			say("not saved: Start saves; Select again leaves it", 1);
 			break;
 		}
+		if (from_files) {
+			done = 1;
+			return;
+		}
 		show_list();
 		msg[0] = 0;
 		return;
@@ -911,9 +919,11 @@ int main(int argc, char **argv)
 		dk_cat(dir, "/tmp");
 		say("no SD card: files in /tmp are lost at power off", 1);
 	}
-	if (argc > 1)
-		open_file(argv[1]);
-	else
+	if (argc > 1) {
+		from_files = 1;
+		if (load(argv[1]))
+			return 2;
+	} else
 		show_list();
 	for (;;) {
 		int ms = -1, r, n;
@@ -923,6 +933,8 @@ int main(int argc, char **argv)
 			if (ms < 0)
 				ms = 0;
 		}
+		if (done)
+			return 0;
 		draw();
 		r = dk_wait(&e, ms);
 		if (r < 0)
@@ -934,7 +946,7 @@ int main(int argc, char **argv)
 		for (n = 0; r == 1 && n < 64; n++) {
 			if (e.type == DK_EV_QUIT) {
 				rescue();
-				return 0;
+				return 3;
 			}
 			if (e.type == DK_EV_SHOW) {
 				dirty |= e.down;
@@ -942,6 +954,8 @@ int main(int argc, char **argv)
 			}
 			if (e.type == DK_EV_KEY && e.down) {
 				key(e.code);
+				if (done)
+					break;
 				if (repeats(e.code) && !prompt[0]) {
 					held = e.code;
 					next = dk_ms() + 400;

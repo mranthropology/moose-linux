@@ -37,6 +37,9 @@ Tested on a DS Lite with a DSpico flashcart; everything also runs in DeSmuME.
 - **Text editor (`edit`, desk's EDIT button):** opens on a list of the files
   in `/home`; type with the keyboard, move with the D-pad, Start saves. Long
   lines wrap; files up to 47 KB. Not yet tested on hardware.
+- **File manager (`files`, desk's FILES button):** browse folders, with sizes
+  and free space; open text files in the editor; rename, copy, cut and paste,
+  delete (files and empty folders), new folder. Not yet tested on hardware.
 
 About 900 KB of RAM is free at the shell prompt.
 
@@ -48,7 +51,7 @@ patches (a DSpico with Pico Loader is tested).
 1. Build (below), or take `moose-linux-ds.nds` from a CI run's artifact.
 2. Copy `moose-linux-ds.nds` to the card and start it from the flashcart's
    menu.
-3. Copy `net`, `web` and `edit` from `out/sd/moose/opt/bin/`
+3. Copy `net`, `web`, `edit` and `files` from `out/sd/moose/opt/bin/`
    into `moose/opt/bin/` on the card (Moose creates the folder on first
    boot). They run from the card, so they only use RAM while they run.
 
@@ -92,6 +95,7 @@ every push and uploads `out/test/` and the built image as an artifact.
 | `userland/net/` | `net`, and netlib: lwIP settings, DHCP, DNS and the HTTP client |
 | `userland/web/` | `web`, the text browser: the HTML-to-text renderer and the desk app |
 | `userland/edit/` | `edit`, the text editor (a desk app) |
+| `userland/files/` | `files`, the file manager (a desk app) |
 | `userland/` | BusyBox config, uClibc XIP support, test programs |
 | `docker/` | build image and the scripts that run inside it |
 | `emu/` | headless DeSmuME image, screen-to-text decoder, FAT image maker, boot test |

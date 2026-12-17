@@ -19,7 +19,7 @@ sleep 2
 # The card: a FAT16 image in the GBA slot's emulated CompactFlash, which the
 # test image's DLDI driver (boot/dldi-mpcf) reads and writes
 python3 -I /emu/fatimg.py make $T/card.img "hello.txt=hello from the card
-" "moose/opt/bin/net=@/out/sd/moose/opt/bin/net" "moose/opt/bin/web=@/out/sd/moose/opt/bin/web" "moose/opt/bin/edit=@/out/sd/moose/opt/bin/edit"
+" "moose/opt/bin/net=@/out/sd/moose/opt/bin/net" "moose/opt/bin/web=@/out/sd/moose/opt/bin/web" "moose/opt/bin/edit=@/out/sd/moose/opt/bin/edit" "moose/opt/bin/files=@/out/sd/moose/opt/bin/files"
 stdbuf -oL desmume-cli --disable-sound --cflash-image $T/card.img /out/$ROM > $T/emu.log 2>&1 &
 EMU=$!
 
@@ -191,7 +191,7 @@ if [ $booted = 0 ]; then
   tap 32 36; sleep 3; taps $ECHO_TWO; sleep 2; screen desk2	# +TERM
   tap 32 12; sleep 2; screen desk3; both deskterm	# tab "sh 1"
   tap 96 36; sleep 3; screen desk4; both desk	# SYSMON
-  tap 160 60; sleep 3; screen desk5				# QUIT
+  tap 178 60; sleep 3; screen desk5				# QUIT
 fi
 # 7. desk apps (Phase 8 milestone 3), driven by desk's script mode
 #    (/etc/desk.test): worm on the touch pad, sysmon, switching, CLOSE
@@ -214,6 +214,12 @@ if [ $booted = 0 ]; then
   waitlog 'desk: step edittype' && screen edittype
   waitlog 'desk: step editsave' && screen editsave
   waitlog 'desk: step editlist' && screen editlist
+  waitlog 'desk: step files' 25 && { screen files; both filespair; }
+  waitlog 'desk: step filescopy' 20 && screen filescopy
+  waitlog 'desk: step filesrename' && screen filesrename
+  waitlog 'desk: step filesedit' && screen filesedit
+  waitlog 'desk: step filesback' && screen filesback
+  waitlog 'desk: step filesdel' 20 && screen filesdel
   waitlog 'back to the keyboard' 10
   sleep 3; screen desk6
   # 8. Power off at the console: init's shutdown action unmounts the card
@@ -311,6 +317,21 @@ saved=$(python3 -I /emu/fatimg.py cat $T/card.img moose/home/moose.txt 2>&1)
 [ "$saved" = "hello from edit
 line two" ] && grep -q 'moose.txt *24 B' $T/editlist.txt 2>/dev/null
 check edit-file $? "moose/home/moose.txt on the card: '$(echo "$saved" | tr '\n' '|')'; listed: $(grep -o 'moose.txt *[0-9]* B' $T/editlist.txt 2>/dev/null | tr -s ' ')"
+# the file manager, from the card: a folder made, a file copied into it,
+# renamed, opened in edit and back, and a folder deleted
+head -1 $T/files.txt 2>/dev/null | grep -q '^ */home .* free' && grep -q 'moose.txt *24 B' $T/files.txt && grep -q 'note.txt' $T/files.txt
+check files-list $? "files from /opt/bin: $(head -1 $T/files.txt 2>/dev/null | tr -s ' '); $(grep -o 'moose.txt *24 B' $T/files.txt 2>/dev/null | tr -s ' ')"
+head -1 $T/filescopy.txt 2>/dev/null | grep -q '^ */home/docs ' && grep -q 'moose.txt *24 B' $T/filescopy.txt && grep -q 'copied moose.txt here' $T/filescopy.txt
+check files-copy $? "new folder docs, copy, paste: $(head -1 $T/filescopy.txt 2>/dev/null | tr -s ' '); $(tail -1 $T/filescopy.txt 2>/dev/null | tr -s ' ')"
+head -2 $T/filesedit.txt 2>/dev/null | tr '\n' '|' | grep -q '/home/docs/copy.txt.*| *hello from edit' &&
+  grep -q 'copy.txt *24 B' $T/filesrename.txt 2>/dev/null && grep -q 'copy.txt *24 B' $T/filesback.txt 2>/dev/null && grep -q 'Select back' $T/filesedit.txt
+check files-edit $? "renamed, opened in edit: $(head -1 $T/filesedit.txt 2>/dev/null | tr -s ' '); back: $(grep -o 'copy.txt *24 B' $T/filesback.txt 2>/dev/null | tr -s ' ')"
+copied=$(python3 -I /emu/fatimg.py cat $T/card.img moose/home/docs/copy.txt 2>&1)
+homels=$(python3 -I /emu/fatimg.py ls $T/card.img moose/home 2>&1 | tr '\n' ' ')
+[ "$copied" = "hello from edit
+line two" ] && grep -q 'deleted old' $T/filesdel.txt 2>/dev/null && ! grep -q 'old/' $T/filesdel.txt &&
+  echo "$homels" | grep -q 'DOCS ' && ! echo "$homels" | grep -q 'OLD '
+check files-card $? "on the card: docs/copy.txt = '$(echo "$copied" | tr '\n' '|')'; moose/home: $homels; $(tail -1 $T/filesdel.txt 2>/dev/null | tr -s ' ')"
 note=$(python3 -I /emu/fatimg.py cat $T/card.img moose/home/note.txt 2>&1)
 grep -q '^/home$' $T/opt.txt 2>/dev/null && grep -q '^hello1: uClibc printf works' $T/opt.txt &&
   [ "$note" = /home ] && python3 -I /emu/fatimg.py ls $T/card.img moose/opt/bin | grep -q '^HELLO1 '

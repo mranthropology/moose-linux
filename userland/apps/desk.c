@@ -20,8 +20,8 @@
  *
  * Bottom screen:
  *   y   0-23   tabs, one per task: tap to bring it to the front
- *   y  24-71   launcher: +TERM, SYSMON, WORM, SETUP, WEB; EDIT, CLOSE (front
- *              task), QUIT, OFF (tap twice: ends the tasks, then init powers
+ *   y  24-71   launcher: +TERM, SYSMON, WORM, SETUP, WEB; EDIT, FILES, CLOSE
+ *              (front task), QUIT, OFF (tap twice: ends the tasks, then init powers
  *              the DS off)
  *   y  72-191  keyboard, the same layout as the kernel's; Shift and Ctrl
  *              latch for the next key. The D-pad moves a highlight over the
@@ -875,21 +875,22 @@ static void reap(void)
 
 /*
  * row 1: five starters, 51 px each;
- * row 2: EDIT, then CLOSE, QUIT and OFF, 64 px each
- * (WEB and EDIT run from the card: /opt/bin)
+ * row 2: EDIT and FILES, then CLOSE, QUIT and OFF, 51 px each
+ * (WEB, EDIT and FILES run from the card: /opt/bin)
  */
 #define N_LAUNCH	5
 #define LAUNCH_W	51
 static const char *const launch[N_LAUNCH] = { "+TERM", "SYSMON", "WORM", "SETUP", "WEB" };
-#define ROW2_W		64
+#define ROW2_W		51
 static unsigned int off_armed;	/* when OFF was tapped once; 0: not armed */
 
 static void draw_row2(void)
 {
 	bot_button(0, LAUNCH_Y + 24, ROW2_W, 24, "EDIT", B_KEY);
-	bot_button(ROW2_W, LAUNCH_Y + 24, ROW2_W, 24, "CLOSE", B_KEY);
-	bot_button(2 * ROW2_W, LAUNCH_Y + 24, ROW2_W, 24, "QUIT", B_QUIT);
-	bot_button(3 * ROW2_W, LAUNCH_Y + 24, W - 3 * ROW2_W, 24,
+	bot_button(ROW2_W, LAUNCH_Y + 24, ROW2_W, 24, "FILES", B_KEY);
+	bot_button(2 * ROW2_W, LAUNCH_Y + 24, ROW2_W, 24, "CLOSE", B_KEY);
+	bot_button(3 * ROW2_W, LAUNCH_Y + 24, ROW2_W, 24, "QUIT", B_QUIT);
+	bot_button(4 * ROW2_W, LAUNCH_Y + 24, W - 4 * ROW2_W, 24,
 		   off_armed ? "SURE?" : "OFF", off_armed ? B_SURE : B_OFF);
 }
 
@@ -1015,7 +1016,7 @@ static void launcher(int x, int y)
 {
 	int was_armed = off_armed != 0;
 
-	if (y >= LAUNCH_Y + 24 && x >= 3 * ROW2_W) {	/* OFF: twice in 3 s */
+	if (y >= LAUNCH_Y + 24 && x >= 4 * ROW2_W) {	/* OFF: twice in 3 s */
 		if (off_armed && now_ms() - off_armed < 3000) {
 			power_off();
 			return;
@@ -1031,6 +1032,8 @@ static void launcher(int x, int y)
 		if (x < ROW2_W) {
 			start_app("/opt/bin/edit");
 		} else if (x < 2 * ROW2_W) {
+			start_app("/opt/bin/files");
+		} else if (x < 3 * ROW2_W) {
 			if (front >= 0)
 				end_task(&tasks[front]);
 		} else {
@@ -1217,7 +1220,7 @@ static void button(int code, int value)
 
 /* ---- script mode (desk -s FILE), for tests ---- */
 
-static char script[2048];
+static char script[4096];	/* the build checks desk.test fits */
 static char *script_at;
 static unsigned int script_next;
 
