@@ -51,12 +51,17 @@ struct pg_line {
 #define PGF_LINK	1	/* inside link (link - 1) */
 #define PGF_HEAD	2	/* inside a heading */
 
+/*
+ * text, lines and links are malloc'd by pg_alloc, each on its own: on the
+ * DS (no MMU) a program's static data must fit one unbroken block of free
+ * RAM, and three smaller blocks are far easier to find than one big one.
+ */
 struct page {
-	char text[PG_ARENA];	/* text: [0, len); pool: [ptop, PG_ARENA) */
+	char *text;		/* PG_ARENA: text [0, len); pool [ptop, PG_ARENA) */
 	int len;
-	struct pg_line lines[PG_LINES];
+	struct pg_line *lines;	/* PG_LINES */
 	int nlines;		/* complete lines (and the last, after pg_end) */
-	struct pg_link links[PG_LINKS];
+	struct pg_link *links;	/* PG_LINKS */
 	int nlinks;
 	int ptop;
 	struct pg_form forms[PG_FORMS];
@@ -77,6 +82,7 @@ struct page {
 	int rawmatch;
 };
 
+int pg_alloc(struct page *p);			/* 0, or -1: out of memory */
 void pg_reset(struct page *p, int plain);
 void pg_feed(struct page *p, const char *s, int n);
 void pg_end(struct page *p);

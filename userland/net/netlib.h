@@ -20,6 +20,7 @@
 #define NL_ERR_RADIO	-1	/* no /dev/wifi, or the radio is off */
 #define NL_ERR_DOWN	-2	/* not joined to a network */
 #define NL_ERR_BUSY	-3	/* another program has the network */
+#define NL_ERR_MEM	-4	/* not enough free memory for lwIP's heap */
 
 int nl_start(void);		/* 0 or NL_ERR_*: open the link, start lwIP */
 int nl_fd(void);		/* /dev/wifinet, for poll() */

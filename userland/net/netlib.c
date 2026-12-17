@@ -53,6 +53,8 @@ const char *nl_error(int err)
 		return "not connected: run \"wifi join NAME\" first";
 	case NL_ERR_BUSY:
 		return "another program is using the network";
+	case NL_ERR_MEM:
+		return "not enough free memory: close an app and try again";
 	}
 	return "network error";
 }
@@ -103,8 +105,12 @@ static err_t nif_init(struct netif *n)
 	return ERR_OK;
 }
 
+unsigned char *nl_heap;			/* lwIP's heap: see lwipopts.h */
+
 int nl_start(void)
 {
+	if (!nl_heap && !(nl_heap = malloc(NL_HEAP_SIZE)))
+		return NL_ERR_MEM;
 	if (get_mac())
 		return NL_ERR_RADIO;
 	fd = open("/dev/wifinet", O_RDWR | O_NONBLOCK);

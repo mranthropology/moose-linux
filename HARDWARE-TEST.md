@@ -79,7 +79,7 @@ Type `desk` and press `RET`.
     - `net get http://example.com/ -` prints the page instead of saving it.
     - A bigger file, to see the speed, for example `net get http://ipv4.download.thinkbroadband.com/1MB.zip` (1 MB; it shows KB so far each second). Expect something like 50 to 150 KB/s.
     - Only `http://` works; an `https://` address says so. Many sites redirect http to https, and then it stops with that message.
-13. **The web browser** (new build, and copy both `out/sd/moose/opt/bin/web` and `net` to the card's `moose/opt/bin`). Join first with `wifi join NAME` in a terminal, then in desk tap **WEB** (top right of the launcher). If two other apps are open, close one first: desk has room for two.
+13. **The web browser** (new build, and copy both `out/sd/moose/opt/bin/web` and `net` to the card's `moose/opt/bin`). Join first with `wifi join NAME` in a terminal, then in desk tap **WEB** (top right of the launcher). If two other apps are open, close one first: desk has room for two (it says so in the tab row). If an app can't start, the tab row says why for a few seconds, for example "web: not enough free memory".
     - The start page should show **Moose Web**, a search field and three links. Press Down to move between them (the chosen one turns white on blue, and the bottom line shows where it goes), Left and Right to page.
     - Choose **FrogFind** and press A. The bottom line should go through "getting an address", "looking up frogfind.com" and "loading", then show FrogFind's page.
     - Choose the search field there, press A, type a search with the keyboard (the D-pad and A type, as in a terminal), then Start. Results should load. Open one: FrogFind asks for one "Continue >" first, then the page comes as text.
@@ -87,7 +87,9 @@ Type `desk` and press `RET`.
 14. **The text editor** (new build, and copy `out/sd/moose/opt/bin/edit` to the card's `moose/opt/bin`). The launcher's second row is now **EDIT**, **FILES**, **CLOSE**, **QUIT**, **OFF**: CLOSE and QUIT moved right. Tap **EDIT**.
     - It should list the files in `/home`, with `[new file]` at the top (white on blue: chosen). Up and Down choose, A opens, B goes to the folder above.
     - Press A on `[new file]`, type a name such as `todo.txt` (D-pad and A type, as in a terminal), then Start.
-    - Type a few lines with the keyboard; RET (or A) starts a new line. The D-pad moves the cursor (the blue block), and holding it repeats. B deletes back, X deletes forward, Y jumps to the start or end of the line, L and R move a page. A line longer than the screen should wrap.
+    - Type a few lines with the keyboard, by stylus or with the D-pad and A on the green highlight (as in a terminal). RET starts a new line. The keyboard's arrow keys move the cursor (the blue block).
+    - Press **Y**: the D-pad now moves the cursor instead (holding it repeats), and A starts a new line. Y again goes back to typing; the bottom line says which.
+    - B deletes back, X deletes forward, L and R move a page. A line longer than the screen should wrap.
     - The top line shows the name, `*` while there are unsaved changes, and the line and column. Start saves: "saved, N bytes", and the `*` goes.
     - Select goes back to the list; the file should be there with its size. With unsaved changes, Select asks first (press it again to leave without saving).
     - In a terminal, `cat /home/todo.txt` shows what you typed. After `poweroff` the card has `moose/home/todo.txt`.

@@ -220,6 +220,7 @@ if [ $booted = 0 ]; then
   waitlog 'desk: step filesedit' && screen filesedit
   waitlog 'desk: step filesback' && screen filesback
   waitlog 'desk: step filesdel' 20 && screen filesdel
+  waitlog 'desk: step fileslink' && screen fileslink
   waitlog 'back to the keyboard' 10
   sleep 3; screen desk6
   # 8. Power off at the console: init's shutdown action unmounts the card
@@ -331,6 +332,8 @@ homels=$(python3 -I /emu/fatimg.py ls $T/card.img moose/home 2>&1 | tr '\n' ' ')
 [ "$copied" = "hello from edit
 line two" ] && grep -q 'deleted old' $T/filesdel.txt 2>/dev/null && ! grep -q 'old/' $T/filesdel.txt &&
   echo "$homels" | grep -q 'DOCS ' && ! echo "$homels" | grep -q 'OLD '
+head -1 $T/fileslink.txt 2>/dev/null | grep -q '^ */home ' && grep -q 'docs/' $T/fileslink.txt
+check files-link $? "up to /, then A on home (a link to the card): $(head -1 $T/fileslink.txt 2>/dev/null | tr -s ' '); $(grep -o 'docs/' $T/fileslink.txt 2>/dev/null)"
 check files-card $? "on the card: docs/copy.txt = '$(echo "$copied" | tr '\n' '|')'; moose/home: $homels; $(tail -1 $T/filesdel.txt 2>/dev/null | tr -s ' ')"
 note=$(python3 -I /emu/fatimg.py cat $T/card.img moose/home/note.txt 2>&1)
 grep -q '^/home$' $T/opt.txt 2>/dev/null && grep -q '^hello1: uClibc printf works' $T/opt.txt &&

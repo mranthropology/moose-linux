@@ -96,6 +96,19 @@ for a in edit files; do
   ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/$a $U/$a/$a.c $U/sdk/libdesk.c
 done
 rm -f /out/sd/moose/opt/bin/*.gdb
+# On the DS (no MMU) a program from the card is loaded into two unbroken
+# blocks of free RAM, each rounded up to a power of two: its code, and its
+# data + bss + stack. Big blocks are often not free after a while, so the
+# apps keep big buffers in separate malloc'd blocks; fail if one grows.
+for a in net web edit files; do
+  $FLTHDR /out/sd/moose/opt/bin/$a | awk -v a=$a '
+    /Data Start/{ds=strtonum($3)} /Data End/{de=strtonum($3)} /BSS End/{be=strtonum($3)}
+    /Stack Size/{st=strtonum($3)} /Reloc Count/{rc=strtonum($3)}
+    function blk(n,  b){b=4096; while (b<n) b*=2; return b}
+    END{x=be-de+st; if (rc*4>x) x=rc*4; d=de-ds+x+16;
+      printf "%s: code %d KB (block %d KB), data+stack %d KB (block %d KB)\n", a, ds/1024, blk(ds)/1024, d/1024, blk(d)/1024;
+      if (blk(ds) > 131072 || blk(d) > 65536) {print "FAIL: " a "'"'"'s blocks are over 128 KB code / 64 KB data"; exit 1}}' || exit 1
+done
 # desk: the desktop (Phase 8 milestone 2). Its font is the kernel's MINI4x6.
 F=$W/linux-7.3.9/lib/fonts/font_mini_4x6.c
 { echo "/* Generated from linux-7.3.9 lib/fonts/font_mini_4x6.c (GPL-2.0). */"
@@ -310,6 +323,12 @@ wait 300
 press a
 wait 1000
 log step filesdel
+wait 2500
+press b
+wait 1000
+press a
+wait 1000
+log step fileslink
 wait 2500
 quit
 SCRIPT

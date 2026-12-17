@@ -7,11 +7,13 @@
  *   Up/Down       choose          L/R   a page up/down
  *   A             open the file or folder        B   the folder above
  * In a file:
- *   typing        insert (RET: a new line)
- *   D-pad         move the cursor (also the keyboard's arrow keys)
+ *   typing        insert (RET: a new line); the D-pad and A type through
+ *                 the keyboard's highlight, as in a terminal
+ *   Y             switch the D-pad to moving the cursor (A: a new line),
+ *                 and back to typing
+ *   arrow keys    (the keyboard's) move the cursor either way
  *   L/R           a page up/down
  *   B             delete back      X   delete forward
- *   Y             the start of the line, or its end
  *   Start         save (also Ctrl-S)
  *   Select        back to the list (twice when there are unsaved changes)
  * Held buttons repeat. Lines longer than the screen wrap.
@@ -28,6 +30,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdlib.h>
 #include <stdio.h>		/* rename() only: no stdio streams */
 #include <string.h>
 #include <strings.h>
@@ -55,14 +58,15 @@
 #define C_DIR		DK_RGB(0, 0, 4)
 #define C_DIM		DK_GREY(10)
 
-#define CAP		49152
+#define CAP_MAX		49152		/* the text, malloc'd: see main */
 #define PATH_MAX_	256
 
 /* ---- the text: a gap buffer; the cursor is always at the gap ---- */
 
-static char buf[CAP];
-static int gs, ge = CAP;		/* the gap is buf[gs..ge) */
-#define LEN	(CAP - (ge - gs))
+static char *buf;
+static int cap;				/* buf's size */
+static int gs, ge;			/* the gap is buf[gs..ge) */
+#define LEN	(cap - (ge - gs))
 
 static int at(int i)
 {
@@ -186,6 +190,8 @@ static int top;				/* the first row shown */
 static int goal = -1;			/* column Up/Down aim for */
 static int leave_armed;			/* Select pressed once with changes */
 static int from_files, done;		/* run by files; Select ends edit */
+static int cursor_mode;			/* Y: the D-pad moves the cursor */
+static int input_sent = -1;		/* the input mode desk has */
 
 static char dir[PATH_MAX_] = "/home";
 static char names[6144];
@@ -236,8 +242,8 @@ static void draw_status(void)
 {
 	const char *help = mode == M_LIST ?
 		"A open  B folder up  L/R page" :
-		from_files ? "Start save  Select back  B del  X del>  Y line start/end" :
-		"Start save  Select list  B del  X del>  Y line start/end";
+		cursor_mode ? "D-pad: cursor  Y: type  Start save  B del  X del>" :
+		"Start save  Select back  B del  X del>  Y: D-pad moves cursor";
 
 	if (prompt[0]) {
 		char line[64 + PATH_MAX_], *e = dk_cat(line, prompt);
@@ -401,8 +407,22 @@ static void draw_list(void)
 	}
 }
 
+/* what desk does with the D-pad and A: type through the keyboard's
+ * highlight (a name, or text unless Y switched), or send them here */
+static void set_input(void)
+{
+	int m = prompt[0] || (mode == M_EDIT && !cursor_mode) ?
+		DK_TYPING : DK_KEYBOARD;
+
+	if (m != input_sent) {
+		dk_input(m);
+		input_sent = m;
+	}
+}
+
 static void draw(void)
 {
+	set_input();
 	if (dirty) {
 		dk_fill(0, 0, DK_W, DK_H, C_PAGE);
 		shown_cur_row = -1;
@@ -549,7 +569,7 @@ static int write_file(const char *file)
 
 	if (fd < 0)
 		return errno;
-	if (write_all(fd, buf, gs) || write_all(fd, buf + ge, CAP - ge) ||
+	if (write_all(fd, buf, gs) || write_all(fd, buf + ge, cap - ge) ||
 	    fsync(fd))
 		e = errno ? errno : EIO;
 	if (close(fd) && !e)
@@ -590,7 +610,7 @@ static int load(const char *file)
 	int fd, n = 0, r, i;
 
 	gs = 0;
-	ge = CAP;
+	ge = cap;
 	if (stat(file, &st)) {
 		if (errno != ENOENT) {
 			say_err(file, errno);
@@ -603,11 +623,12 @@ static int load(const char *file)
 			say("that's a folder", 1);
 			return -1;
 		}
-		if (st.st_size > CAP - 1024) {
+		if (st.st_size > cap - 1024) {
 			char s[80], *p = dk_cat(s, "too big: ");
 
 			p = dk_fmt(p, (st.st_size + 1023) / 1024, 0);
-			dk_cat(p, " KB (edit opens up to 47 KB)");
+			p = dk_cat(p, " KB (edit opens up to ");
+			dk_cat(dk_fmt(p, (cap - 1024) / 1024, 0), " KB)");
 			say(s, 1);
 			return -1;
 		}
@@ -618,19 +639,19 @@ static int load(const char *file)
 		}
 		/* read to the end of buf: the gap is everything before it */
 		while (n < st.st_size &&
-		       (r = read(fd, buf + CAP - st.st_size + n, st.st_size - n)) > 0)
+		       (r = read(fd, buf + cap - st.st_size + n, st.st_size - n)) > 0)
 			n += r;
 		close(fd);
 		if (n != st.st_size) {
 			say("couldn't read all of it", 1);
 			return -1;
 		}
-		for (i = CAP - n; i < CAP; i++)
+		for (i = cap - n; i < cap; i++)
 			if (!buf[i]) {
 				say("that's not a text file", 1);
 				return -1;
 			}
-		ge = CAP - n;
+		ge = cap - n;
 		is_new = 0;
 		msg[0] = 0;
 	}
@@ -666,7 +687,6 @@ static void ask(const char *what)
 	dk_cat(prompt, what);
 	typed[0] = 0;
 	ntyped = 0;
-	dk_input(DK_TYPING);
 }
 
 static void ask_done(int ok)
@@ -674,7 +694,6 @@ static void ask_done(int ok)
 	char full[PATH_MAX_ * 2];
 
 	prompt[0] = 0;
-	dk_input(DK_KEYBOARD);
 	if (!ok || !ntyped) {
 		msg[0] = 0;
 		return;
@@ -822,12 +841,9 @@ static void edit_key(int c)
 		keep_goal = 1;
 		break;
 	case DK_K_Y:
-		i = line_start(gs);
-		if (gs == i)
-			while (gs < LEN && at(gs) != '\n')
-				gap_to(gs + 1);
-		else
-			gap_to(i);
+		cursor_mode = !cursor_mode;
+		say(cursor_mode ? "the D-pad moves the cursor; Y: back to typing" :
+		    "the D-pad types on the keyboard; Y: move the cursor", 0);
 		break;
 	case DK_K_START: case 0x13:		/* Ctrl-S */
 		save();
@@ -852,7 +868,7 @@ static void edit_key(int c)
 		}
 		break;
 	case DK_K_X:
-		if (ge < CAP) {
+		if (ge < cap) {
 			ge++;
 			changed();
 		}
@@ -863,7 +879,7 @@ static void edit_key(int c)
 	default:
 		if (c == '\n' || c == '\t' || (c >= ' ' && c < 0x7f)) {
 			if (gs == ge) {
-				say("full: edit holds up to 48 KB", 1);
+				say("full: no room for more", 1);
 				break;
 			}
 			buf[gs++] = c;
@@ -914,7 +930,19 @@ int main(int argc, char **argv)
 
 	if (dk_init("edit"))
 		return 1;
-	dk_input(DK_KEYBOARD);
+	/* the text has its own block of RAM, apart from the program's data
+	 * (on the DS a big one may not be free): 48 KB, or less */
+	for (cap = CAP_MAX; cap >= 8192 && !(buf = malloc(cap)); cap /= 2)
+		;
+	if (!buf) {
+		dk_fill(0, 0, DK_W, DK_H, C_PAGE);
+		dk_text(TEXT_X, TEXT_Y + 2 * LINE_H,
+			"not enough free memory for edit: close an app", C_TEXT, C_PAGE);
+		while (dk_wait(&e, -1) >= 0 && e.type != DK_EV_QUIT)
+			;
+		return 0;
+	}
+	ge = cap;
 	if (access("/home/", W_OK)) {
 		dk_cat(dir, "/tmp");
 		say("no SD card: files in /tmp are lost at power off", 1);

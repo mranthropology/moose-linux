@@ -35,7 +35,8 @@ Tested on a DS Lite with a DSpico flashcart; everything also runs in DeSmuME.
   https links open through [FrogFind](http://frogfind.com/), which fetches
   them and sends back simple pages. Not yet tested on hardware.
 - **Text editor (`edit`, desk's EDIT button):** opens on a list of the files
-  in `/home`; type with the keyboard, move with the D-pad, Start saves. Long
+  in `/home`; type with the keyboard (stylus, or D-pad and A), Y switches the
+  D-pad to moving the cursor, Start saves. Long
   lines wrap; files up to 47 KB. Not yet tested on hardware.
 - **File manager (`files`, desk's FILES button):** browse folders, with sizes
   and free space; open text files in the editor; rename, copy, cut and paste,

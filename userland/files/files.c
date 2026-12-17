@@ -184,7 +184,10 @@ static void read_dir(const char *pick)
 				truncated = 1;
 				break;
 			}
-			if (join(full, dir, de->d_name) || lstat(full, &st))
+			/* stat follows links (/home and /opt are links to the
+			 * card); a broken link still shows, as a file */
+			if (join(full, dir, de->d_name) ||
+			    (stat(full, &st) && lstat(full, &st)))
 				continue;
 			memcpy(names + used, de->d_name, n);
 			ents[nents] = (struct ent){ used, S_ISDIR(st.st_mode),
@@ -537,16 +540,37 @@ static void named(int what)
 	say("renamed", 2);
 }
 
+/*
+ * Free the kernel's cache of file data before starting a program: on the
+ * DS (no MMU) a program needs unbroken blocks of free RAM, and cached
+ * pages scattered through memory break them up.
+ */
+static void drop_caches(void)
+{
+	int fd = open("/proc/sys/vm/drop_caches", O_WRONLY);
+
+	if (fd >= 0) {
+		sync();
+		write(fd, "3", 1);
+		close(fd);
+	}
+}
+
 /* run edit on file, on the same desk pipes; back here when it ends */
 static int run_edit(const char *file)
 {
-	int pid, status = 0;
+	int pid, status = 0, code;
 
+	if (access(EDIT, X_OK)) {
+		say("edit isn't on the card: copy it to moose/opt/bin", 1);
+		return 0;
+	}
+	drop_caches();
 	dk_flush();
 	pid = vfork();
 	if (pid == 0) {
 		execl(EDIT, "edit", file, (char *)NULL);
-		_exit(127);
+		_exit(errno == ENOMEM ? 126 : 127);
 	}
 	if (pid < 0 || waitpid(pid, &status, 0) < 0) {
 		say("couldn't start edit", 1);
@@ -555,10 +579,21 @@ static int run_edit(const char *file)
 	dk_title("files");
 	dk_input(DK_KEYBOARD);
 	dirty = 1;
-	if (WIFEXITED(status) && WEXITSTATUS(status) == 3)
+	code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+	switch (code) {
+	case 0:
+		break;
+	case 3:
 		return 1;		/* desk closed edit: close files too */
-	if (WIFEXITED(status) && WEXITSTATUS(status) == 127)
-		say("edit isn't on the card (/opt/bin/edit)", 1);
+	case 2:
+		say("edit couldn't open it", 1);
+		break;
+	case 126:
+		say("not enough free memory to start edit: close an app", 1);
+		break;
+	default:
+		say("edit stopped with an error", 1);
+	}
 	return 0;
 }
 

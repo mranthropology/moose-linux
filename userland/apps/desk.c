@@ -745,6 +745,35 @@ static void start_term(void)
 	set_front(i);
 }
 
+/* a note in place of the tabs for a few seconds: why an app didn't start */
+static char note[40];
+static unsigned int note_until;		/* 0: no note */
+static void kmsg(const char *a, const char *b);
+
+static void set_note(const char *s)
+{
+	snprintf(note, sizeof(note), "%s", s);
+	note_until = (now_ms() + 5000) | 1;
+	kmsg("couldn't start ", note);
+	draw_tabs();
+}
+
+/*
+ * Free the kernel's cache of file data before starting an app: on the DS
+ * (no MMU) a program needs unbroken blocks of free RAM, and cached pages
+ * scattered through memory break them up.
+ */
+static void drop_caches(void)
+{
+	int fd = open("/proc/sys/vm/drop_caches", O_WRONLY);
+
+	if (fd >= 0) {
+		sync();
+		write(fd, "3", 1);
+		close(fd);
+	}
+}
+
 static void start_app(const char *path)
 {
 	int i = free_slot(), ev[2], dr[2], used[APP_SLOTS] = { 0 }, slot, pid;
@@ -756,15 +785,20 @@ static void start_app(const char *path)
 			set_front(slot);	/* one of each: bring it forward */
 			return;
 		}
-	if (i < 0)
+	if (i < 0) {
+		set_note("4 tasks open: CLOSE one first");
 		return;
+	}
 	for (slot = 0; slot < MAX_TASKS; slot++)
 		if (tasks[slot].kind == T_APP)
 			used[tasks[slot].slot] = 1;
 	for (slot = 0; slot < APP_SLOTS && used[slot]; slot++)
 		;
-	if (slot == APP_SLOTS)
-		return;			/* no room for a third app picture */
+	if (slot == APP_SLOTS) {	/* no room for a third app picture */
+		set_note("2 apps open: CLOSE one first");
+		return;
+	}
+	drop_caches();
 	if (pipe(ev))
 		return;
 	if (pipe(dr)) {
@@ -787,7 +821,7 @@ static void start_app(const char *path)
 		close(d);
 		setsid();
 		execl(path, name, (char *)NULL);
-		_exit(127);
+		_exit(errno == ENOMEM ? 126 : 127);	/* reap() says which */
 	}
 	close(ev[0]);
 	close(dr[1]);
@@ -861,8 +895,22 @@ static void reap(void)
 
 	while ((pid = waitpid(-1, &st, WNOHANG)) > 0)
 		for (i = 0; i < MAX_TASKS; i++)
-			if (tasks[i].kind != T_FREE && tasks[i].pid == pid)
+			if (tasks[i].kind != T_FREE && tasks[i].pid == pid) {
+				int code = WIFEXITED(st) ? WEXITSTATUS(st) : 0;
+
+				if (tasks[i].kind == T_APP &&
+				    (code == 126 || code == 127)) {
+					char s[40];
+
+					snprintf(s, sizeof(s), "%s: %s",
+						 strrchr(tasks[i].path, '/') + 1,
+						 code == 126 ? "not enough free memory" :
+						 "not on the card");
+					set_note(s);
+				}
 				task_gone(i);
+				draw_tabs();
+			}
 }
 
 /* ---- bottom screen: tabs, launcher, keyboard or pad ---- */
@@ -898,6 +946,11 @@ static void draw_tabs(void)
 {
 	int i;
 
+	if (note_until) {
+		bot_fill(0, 0, W, TAB_H, B_BG);
+		bot_text(4, (TAB_H - 12) / 2, note, B_TEXT);
+		return;
+	}
 	for (i = 0; i < MAX_TASKS; i++) {
 		if (tasks[i].kind == T_FREE)
 			bot_fill(i * TAB_W, 0, TAB_W, TAB_H, B_BG);
@@ -1529,6 +1582,10 @@ int main(int argc, char **argv)
 		reap();
 
 		now = now_ms();
+		if (note_until && (int)(now - note_until) >= 0) {
+			note_until = 0;
+			draw_tabs();
+		}
 		for (i = 0; i < MAX_TASKS; i++)
 			if (tasks[i].kind == T_APP && tasks[i].kill_at &&
 			    (int)(now - tasks[i].kill_at) >= 0) {

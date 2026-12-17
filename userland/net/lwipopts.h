@@ -14,6 +14,14 @@
 
 #define MEM_ALIGNMENT			4
 #define MEM_SIZE			(16 * 1024)
+/*
+ * The heap is malloc'd by nl_start, not a static array: on the DS (no MMU)
+ * a program's data and bss must fit one unbroken block of free RAM, so the
+ * fewer and smaller the static arrays, the likelier it starts.
+ */
+extern unsigned char *nl_heap;
+#define LWIP_RAM_HEAP_POINTER		nl_heap
+#define NL_HEAP_SIZE			(MEM_SIZE + 256)
 #define MEMP_NUM_PBUF			16
 #define MEMP_NUM_TCP_PCB		4
 #define MEMP_NUM_TCP_SEG		16

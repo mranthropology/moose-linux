@@ -644,6 +644,16 @@ int main(void)
 	if (dk_init("web"))
 		return 1;
 	dk_input(DK_KEYBOARD);
+	if (pg_alloc(&pg)) {		/* say so, and wait to be closed */
+		dk_fill(0, 0, DK_W, DK_H, C_PAGE);
+		dk_text(TEXT_X, TEXT_Y + 2 * LINE_H,
+			"not enough free memory for web: close an app, then", C_HEAD, C_PAGE);
+		dk_text(TEXT_X, TEXT_Y + 3 * LINE_H,
+			"start web again", C_HEAD, C_PAGE);
+		while (dk_wait(&e, -1) >= 0 && e.type != DK_EV_QUIT)
+			;
+		return 0;
+	}
 	show_home();
 	for (;;) {
 		int fd = net_up && !net_dead ? nl_fd() : -1;

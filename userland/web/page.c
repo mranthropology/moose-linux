@@ -8,6 +8,8 @@
 #include <string.h>
 #include <strings.h>
 
+#include <stdlib.h>
+
 #include "page.h"
 
 #define NONE		0xffff
@@ -824,6 +826,14 @@ static void byte(struct page *p, unsigned char c)
 		byte(p, c);
 		return;
 	}
+}
+
+int pg_alloc(struct page *p)
+{
+	p->text = malloc(PG_ARENA);
+	p->lines = malloc(PG_LINES * sizeof(p->lines[0]));
+	p->links = malloc(PG_LINKS * sizeof(p->links[0]));
+	return p->text && p->lines && p->links ? 0 : -1;
 }
 
 void pg_reset(struct page *p, int plain)
