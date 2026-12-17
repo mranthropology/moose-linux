@@ -91,6 +91,8 @@ ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -Wno-address $XIPFLAGS 
 # web: the text browser, a desk app on netlib, also on the card. 16 KB of
 # stack (FLAT's default is 4 KB) for its address handling.
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -Wno-address $XIPFLAGS -I$U/net -I$L/include -Wl,-elf2flt=-s16384 -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/web $U/web/web.c $U/web/page.c $U/net/netlib.c $U/sdk/libdesk.c $LWIP_C
+# edit: the text editor, a desk app on the card too
+${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/edit $U/edit/edit.c $U/sdk/libdesk.c
 rm -f /out/sd/moose/opt/bin/*.gdb
 # desk: the desktop (Phase 8 milestone 2). Its font is the kernel's MINI4x6.
 F=$W/linux-7.3.9/lib/fonts/font_mini_4x6.c
@@ -106,7 +108,7 @@ ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt 
 for a in sysmon worm setup; do ln -sf /bin/apps $R/bin/$a; done
 # desktest: desk driven by a script of input (the boot test runs it). Taps are
 # bottom-screen pixels: launcher row 1 at y 36, x 25 (+TERM), 76 (SYSMON),
-# 127 (WORM), 178 (SETUP), 230 (WEB); row 2 at y 60, x 40 (CLOSE), 128 (QUIT), 212 (OFF);
+# 127 (WORM), 178 (SETUP), 230 (WEB); row 2 at y 60, x 32 (EDIT), 96 (CLOSE), 160 (QUIT), 224 (OFF);
 # tabs at x 32, 96, 160, 224, y 12.
 cat > $R/etc/desk.test <<'SCRIPT'
 wait 2500
@@ -135,7 +137,7 @@ tap 96 12
 wait 300
 log step paused
 wait 2500
-tap 40 60
+tap 96 60
 wait 2500
 state
 tap 178 36
@@ -180,7 +182,7 @@ log step dpad
 wait 2500
 tap 160 12
 wait 600
-tap 40 60
+tap 96 60
 wait 1500
 tap 230 36
 wait 5000
@@ -200,6 +202,33 @@ wait 500
 type info.cern.ch
 wait 800
 log step webedit
+wait 2500
+press select
+wait 500
+tap 96 60
+wait 1500
+tap 32 60
+wait 4000
+log step edit
+wait 2500
+press a
+wait 300
+type moose.txt
+press start
+wait 800
+type hello from edit
+enter
+type line two
+wait 800
+log step edittype
+wait 2500
+press start
+wait 1500
+log step editsave
+wait 2500
+press select
+wait 1500
+log step editlist
 wait 2500
 quit
 SCRIPT

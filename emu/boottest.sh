@@ -19,7 +19,7 @@ sleep 2
 # The card: a FAT16 image in the GBA slot's emulated CompactFlash, which the
 # test image's DLDI driver (boot/dldi-mpcf) reads and writes
 python3 -I /emu/fatimg.py make $T/card.img "hello.txt=hello from the card
-" "moose/opt/bin/net=@/out/sd/moose/opt/bin/net" "moose/opt/bin/web=@/out/sd/moose/opt/bin/web"
+" "moose/opt/bin/net=@/out/sd/moose/opt/bin/net" "moose/opt/bin/web=@/out/sd/moose/opt/bin/web" "moose/opt/bin/edit=@/out/sd/moose/opt/bin/edit"
 stdbuf -oL desmume-cli --disable-sound --cflash-image $T/card.img /out/$ROM > $T/emu.log 2>&1 &
 EMU=$!
 
@@ -191,7 +191,7 @@ if [ $booted = 0 ]; then
   tap 32 36; sleep 3; taps $ECHO_TWO; sleep 2; screen desk2	# +TERM
   tap 32 12; sleep 2; screen desk3; both deskterm	# tab "sh 1"
   tap 96 36; sleep 3; screen desk4; both desk	# SYSMON
-  tap 128 60; sleep 3; screen desk5				# QUIT
+  tap 160 60; sleep 3; screen desk5				# QUIT
 fi
 # 7. desk apps (Phase 8 milestone 3), driven by desk's script mode
 #    (/etc/desk.test): worm on the touch pad, sysmon, switching, CLOSE
@@ -210,6 +210,10 @@ if [ $booted = 0 ]; then
   waitlog 'desk: step weblink' && screen weblink
   waitlog 'desk: step webnet' && screen webnet
   waitlog 'desk: step webedit' && screen webedit
+  waitlog 'desk: step edit' 25 && { screen edit; both editpair; }
+  waitlog 'desk: step edittype' && screen edittype
+  waitlog 'desk: step editsave' && screen editsave
+  waitlog 'desk: step editlist' && screen editlist
   waitlog 'back to the keyboard' 10
   sleep 3; screen desk6
   # 8. Power off at the console: init's shutdown action unmounts the card
@@ -296,6 +300,17 @@ tail -1 $T/webnet.txt 2>/dev/null | grep -q 'not connected'
 check web-net $? "A without WiFi: $(tail -1 $T/webnet.txt 2>/dev/null)"
 head -1 $T/webedit.txt 2>/dev/null | grep -q '^ *info.cern.ch_'
 check web-edit $? "Start, then typing: $(head -1 $T/webedit.txt 2>/dev/null)"
+# the editor, from the card: its file list, a new file typed and saved
+grep -q '\[new file\]' $T/edit.txt 2>/dev/null && grep -q 'note.txt' $T/edit.txt && head -1 $T/edit.txt | grep -q '/home'
+check edit-list $? "edit from /opt/bin: $(head -1 $T/edit.txt 2>/dev/null | sed 's/  */ /g'); $(grep -c 'note.txt' $T/edit.txt 2>/dev/null) note.txt"
+sed -n 2,3p $T/edittype.txt 2>/dev/null | tr -s ' ' | tr '\n' '|' | grep -q '^ *hello from edit *| *line two *|$' && head -1 $T/edittype.txt | grep -q 'moose.txt \*'
+check edit-type $? "typed: $(sed -n 2,3p $T/edittype.txt 2>/dev/null | tr -s ' ' | tr '\n' '|'); $(head -1 $T/edittype.txt 2>/dev/null | tr -s ' ')"
+tail -1 $T/editsave.txt 2>/dev/null | grep -q 'saved, 24 bytes'
+check edit-save $? "Start: $(tail -1 $T/editsave.txt 2>/dev/null | tr -s ' ')"
+saved=$(python3 -I /emu/fatimg.py cat $T/card.img moose/home/moose.txt 2>&1)
+[ "$saved" = "hello from edit
+line two" ] && grep -q 'moose.txt *24 B' $T/editlist.txt 2>/dev/null
+check edit-file $? "moose/home/moose.txt on the card: '$(echo "$saved" | tr '\n' '|')'; listed: $(grep -o 'moose.txt *[0-9]* B' $T/editlist.txt 2>/dev/null | tr -s ' ')"
 note=$(python3 -I /emu/fatimg.py cat $T/card.img moose/home/note.txt 2>&1)
 grep -q '^/home$' $T/opt.txt 2>/dev/null && grep -q '^hello1: uClibc printf works' $T/opt.txt &&
   [ "$note" = /home ] && python3 -I /emu/fatimg.py ls $T/card.img moose/opt/bin | grep -q '^HELLO1 '

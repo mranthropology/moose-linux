@@ -3,8 +3,10 @@
 
 The kernel console (fbcon) draws the 4x6 "mini" font on a fixed 64x32 grid,
 so each cell of a 256x192 screenshot can be matched exactly against the
-font's glyphs (emu/font4x6.txt). A cell that doesn't match is tried
-inverted too, for dark text on a light background (the web browser). Unknown cells (the cursor, colour changes)
+font's glyphs (emu/font4x6.txt). Each cell is split at
+the midpoint of its darkest and lightest pixels, so any two colours read
+(a highlighted row, say); a cell that doesn't match is tried inverted too,
+for dark text on a light background (the web browser). Unknown cells (the cursor, colour changes)
 come out as '?'. '0' and 'O' share a glyph and both read as '0'.
 
 usage: screen2text.py FONT_TABLE GRAY_RAW
@@ -14,7 +16,7 @@ usage: screen2text.py FONT_TABLE GRAY_RAW
 import sys
 
 W, H, CW, CH = 256, 192, 4, 6
-THRESHOLD = 64
+MIN_CONTRAST = 24  # a cell with less is blank
 
 
 def load_font(path):
@@ -32,12 +34,18 @@ def decode(glyphs, pix):
     for r in range(H // CH):
         out = []
         for c in range(W // CW):
+            cell = [pix[(r * CH + y) * W + c * CW + x]
+                    for y in range(CH) for x in range(CW)]
+            lo, hi = min(cell), max(cell)
+            if hi - lo < MIN_CONTRAST:
+                out.append(" ")
+                continue
+            thr = (lo + hi) // 2
             key = ""
             for y in range(CH):
-                base = (r * CH + y) * W + c * CW
                 nib = 0
                 for x in range(CW):
-                    if pix[base + x] > THRESHOLD:
+                    if cell[y * CW + x] > thr:
                         nib |= 8 >> x
                 key += "%x" % nib
             inv = "".join("%x" % (15 - int(k, 16)) for k in key)

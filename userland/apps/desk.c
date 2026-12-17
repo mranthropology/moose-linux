@@ -20,8 +20,9 @@
  *
  * Bottom screen:
  *   y   0-23   tabs, one per task: tap to bring it to the front
- *   y  24-71   launcher: +TERM, SYSMON, WORM, SETUP, WEB; CLOSE (front task), QUIT,
- *              OFF (tap twice: ends the tasks, then init powers the DS off)
+ *   y  24-71   launcher: +TERM, SYSMON, WORM, SETUP, WEB; EDIT, CLOSE (front
+ *              task), QUIT, OFF (tap twice: ends the tasks, then init powers
+ *              the DS off)
  *   y  72-191  keyboard, the same layout as the kernel's; Shift and Ctrl
  *              latch for the next key. The D-pad moves a highlight over the
  *              keys and A types the highlighted one; Start is RET. An app can ask for a touch pad here
@@ -873,20 +874,22 @@ static void reap(void)
 #define B_PAD		RGB(5, 6, 8)
 
 /*
- * row 1: five starters, 51 px each (WEB runs from the card: /opt/bin);
- * row 2: CLOSE, QUIT and OFF, 85 px each
+ * row 1: five starters, 51 px each;
+ * row 2: EDIT, then CLOSE, QUIT and OFF, 64 px each
+ * (WEB and EDIT run from the card: /opt/bin)
  */
 #define N_LAUNCH	5
 #define LAUNCH_W	51
 static const char *const launch[N_LAUNCH] = { "+TERM", "SYSMON", "WORM", "SETUP", "WEB" };
-#define ROW2_W		85
+#define ROW2_W		64
 static unsigned int off_armed;	/* when OFF was tapped once; 0: not armed */
 
 static void draw_row2(void)
 {
-	bot_button(0, LAUNCH_Y + 24, ROW2_W, 24, "CLOSE", B_KEY);
-	bot_button(ROW2_W, LAUNCH_Y + 24, ROW2_W, 24, "QUIT", B_QUIT);
-	bot_button(2 * ROW2_W, LAUNCH_Y + 24, W - 2 * ROW2_W, 24,
+	bot_button(0, LAUNCH_Y + 24, ROW2_W, 24, "EDIT", B_KEY);
+	bot_button(ROW2_W, LAUNCH_Y + 24, ROW2_W, 24, "CLOSE", B_KEY);
+	bot_button(2 * ROW2_W, LAUNCH_Y + 24, ROW2_W, 24, "QUIT", B_QUIT);
+	bot_button(3 * ROW2_W, LAUNCH_Y + 24, W - 3 * ROW2_W, 24,
 		   off_armed ? "SURE?" : "OFF", off_armed ? B_SURE : B_OFF);
 }
 
@@ -970,11 +973,15 @@ static void send_key(const struct key *k)
 	char c;
 
 	if (k->kind == K_SEQ) {
-		if (a && k->hi[0] == 0x1b && k->hi[1] == '[')	/* arrows */
-			app_event(a, DK_EV_KEY, 1, k->hi[2] == 'A' ? DK_K_UP :
-				  k->hi[2] == 'B' ? DK_K_DOWN :
-				  k->hi[2] == 'C' ? DK_K_RIGHT : DK_K_LEFT, 0, 0);
-		else
+		if (a && k->hi[0] == 0x1b && k->hi[1] == '[') {	/* arrows */
+			int code = k->hi[2] == 'A' ? DK_K_UP :
+				   k->hi[2] == 'B' ? DK_K_DOWN :
+				   k->hi[2] == 'C' ? DK_K_RIGHT : DK_K_LEFT;
+
+			/* a press and a release, as from the D-pad */
+			app_event(a, DK_EV_KEY, 1, code, 0, 0);
+			app_event(a, DK_EV_KEY, 0, code, 0, 0);
+		} else
 			send(k->hi, strlen(k->hi));
 	} else {
 		c = *s;
@@ -1008,7 +1015,7 @@ static void launcher(int x, int y)
 {
 	int was_armed = off_armed != 0;
 
-	if (y >= LAUNCH_Y + 24 && x >= 2 * ROW2_W) {	/* OFF: twice in 3 s */
+	if (y >= LAUNCH_Y + 24 && x >= 3 * ROW2_W) {	/* OFF: twice in 3 s */
 		if (off_armed && now_ms() - off_armed < 3000) {
 			power_off();
 			return;
@@ -1022,6 +1029,8 @@ static void launcher(int x, int y)
 		draw_row2();
 	if (y >= LAUNCH_Y + 24) {
 		if (x < ROW2_W) {
+			start_app("/opt/bin/edit");
+		} else if (x < 2 * ROW2_W) {
 			if (front >= 0)
 				end_task(&tasks[front]);
 		} else {

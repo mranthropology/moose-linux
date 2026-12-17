@@ -84,6 +84,14 @@ Type `desk` and press `RET`.
     - Choose **FrogFind** and press A. The bottom line should go through "getting an address", "looking up frogfind.com" and "loading", then show FrogFind's page.
     - Choose the search field there, press A, type a search with the keyboard (the D-pad and A type, as in a terminal), then Start. Results should load. Open one: FrogFind asks for one "Continue >" first, then the page comes as text.
     - B goes back; Start lets you type an address, such as `info.cern.ch`.
+14. **The text editor** (new build, and copy `out/sd/moose/opt/bin/edit` to the card's `moose/opt/bin`). The launcher's second row is now **EDIT**, **CLOSE**, **QUIT**, **OFF**: CLOSE and QUIT moved right. Tap **EDIT**.
+    - It should list the files in `/home`, with `[new file]` at the top (white on blue: chosen). Up and Down choose, A opens, B goes to the folder above.
+    - Press A on `[new file]`, type a name such as `todo.txt` (D-pad and A type, as in a terminal), then Start.
+    - Type a few lines with the keyboard; RET (or A) starts a new line. The D-pad moves the cursor (the blue block), and holding it repeats. B deletes back, X deletes forward, Y jumps to the start or end of the line, L and R move a page. A line longer than the screen should wrap.
+    - The top line shows the name, `*` while there are unsaved changes, and the line and column. Start saves: "saved, N bytes", and the `*` goes.
+    - Select goes back to the list; the file should be there with its size. With unsaved changes, Select asks first (press it again to leave without saving).
+    - In a terminal, `cat /home/todo.txt` shows what you typed. After `poweroff` the card has `moose/home/todo.txt`.
+    - If you tap CLOSE (or OFF) with unsaved changes, they're kept in `todo.txt~`.
 - Two apps can run at once (their pictures live in spare video memory); a third button press is ignored.
 - The buttons type into the front terminal: the D-pad and A through the green highlight on desk's keyboard, Start Enter, B Backspace, Select Tab, X space, Y `/`. L and R latch Shift and Ctrl. Apps in front (worm, setup) still get the D-pad and A directly.
 
@@ -101,3 +109,4 @@ Type `desk` and press `RET`.
 - For joining: photos of `wifi join`, `net up` and `net ping`.
 - For downloads: what `net get` printed, and the speed.
 - For the browser: photos of a loaded page and of anything that looks wrong, and how long FrogFind's pages took.
+- For the editor: whether typing keeps up, and a photo of anything that looks wrong.
