@@ -12,7 +12,7 @@
 #define LWIP_SINGLE_NETIF		1
 #define LWIP_NOASSERT			1
 
-#define MEM_ALIGNMENT			4
+#define MEM_ALIGNMENT			__SIZEOF_POINTER__	/* 4 on the DS */
 #define MEM_SIZE			(16 * 1024)
 /*
  * The heap is malloc'd by nl_start, not a static array: on the DS (no MMU)

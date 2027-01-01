@@ -25,6 +25,12 @@
 #include "netlib.h"
 
 #define LEASE	"/tmp/net.lease"
+#ifndef NL_AGENT
+#define NL_AGENT "moose-ds/1"
+#endif
+
+const struct http_tls *http_tls;
+void (*nl_on_frame)(void);
 
 static int fd = -1;
 static struct netif nif;
@@ -151,6 +157,8 @@ int nl_input(void)
 				return -1;	/* ENETDOWN: the link dropped */
 			break;
 		}
+		if (nl_on_frame)
+			nl_on_frame();
 		q = pbuf_alloc(PBUF_RAW, n, PBUF_POOL);
 		if (!q)
 			continue;
@@ -270,7 +278,7 @@ int nl_resolve_poll(ip_addr_t *out)
 
 /* ---- HTTP ---- */
 
-static void http_fail(struct http *h, const char *why)
+void http_fail(struct http *h, const char *why)
 {
 	if (h->state != HTTP_DONE && h->state != HTTP_FAILED) {
 		h->state = HTTP_FAILED;
@@ -318,10 +326,45 @@ int http_header(struct http *h, const char *name, char *val, int size)
 	return hdr_value(h, name, val, size);
 }
 
+/*
+ * One byte of the headers: 1 once they're over (at the empty line). The
+ * status line and the few headers used here are kept in hdr, each line
+ * whole; the rest go by, however long.
+ */
+static int hdr_byte(struct http *h, char c)
+{
+	const char *l = h->hdr + h->hline;
+	int n = h->hlen - h->hline;
+
+	if (c == '\r')
+		return 0;
+	if (c != '\n') {
+		if (n >= 700 || h->hlen > (int)sizeof(h->hdr) - 4)
+			h->hskip = 1;
+		if (!h->hskip)
+			h->hdr[h->hlen++] = c;
+		return 0;
+	}
+	if (!n && !h->hskip && h->hline)
+		return 1;
+	if (h->hskip || (h->hline && strncasecmp(l, "location:", 9) &&
+			 strncasecmp(l, "transfer-encoding:", 18) &&
+			 (strncasecmp(l, "content-", 8) ||
+			  !strncasecmp(l, "content-security", 16)))) {
+		h->hlen = h->hline;
+	} else {
+		h->hdr[h->hlen++] = '\r';
+		h->hdr[h->hlen++] = '\n';
+		h->hline = h->hlen;
+	}
+	h->hskip = 0;
+	return 0;
+}
+
 void http_feed(struct http *h, const char *p, int n)
 {
-	char *end, v[32], c;
-	int copied, extra;
+	char v[32];
+	int over = 0;
 
 	if (h->state == HTTP_BODY) {
 		http_body(h, p, n);
@@ -329,22 +372,18 @@ void http_feed(struct http *h, const char *p, int n)
 	}
 	if (h->state != HTTP_HEADERS)
 		return;
-	copied = (int)sizeof(h->hdr) - 1 - h->hlen;
-	if (copied > n)
-		copied = n;
-	memcpy(h->hdr + h->hlen, p, copied);
-	h->hlen += copied;
+	while (n > 0 && !over) {
+		n--;
+		h->hseen++;
+		over = hdr_byte(h, *p++);
+	}
 	h->hdr[h->hlen] = 0;
-	end = strstr(h->hdr, "\r\n\r\n");
-	if (!end) {
-		if (h->hlen == sizeof(h->hdr) - 1)
+	if (!over) {
+		if (h->hseen > 65536)
 			http_fail(h, "the server's headers are too long");
 		return;
 	}
-	end += 4;
-	c = *end;		/* headers only, while they're read */
-	*end = 0;
-	if (strncmp(h->hdr, "HTTP/1.", 7) || end - h->hdr < 12) {
+	if (strncmp(h->hdr, "HTTP/1.", 7) || h->hlen < 12) {
 		http_fail(h, "not an HTTP answer");
 		return;
 	}
@@ -355,17 +394,12 @@ void http_feed(struct http *h, const char *p, int n)
 		h->state = HTTP_DONE;	/* http_poll follows it */
 		return;
 	}
-	*end = c;
 	if (h->status != 200) {
 		http_fail(h, "the server said no");
 		return;
 	}
 	h->state = HTTP_BODY;
-	extra = h->hlen - (end - h->hdr);	/* body that came with them */
-	if (extra > 0)
-		http_body(h, end, extra);
-	if (n > copied)
-		http_body(h, p + copied, n - copied);
+	http_body(h, p, n);		/* body that came with them */
 }
 
 static err_t http_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t e)
@@ -373,6 +407,18 @@ static err_t http_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t e)
 	struct http *h = arg;
 	struct pbuf *q;
 
+	if (h->secure && !p) {		/* https.c decides what it means */
+		h->eof = 1;
+		return ERR_OK;
+	}
+	if (h->secure) {
+		if (h->in)
+			pbuf_cat(h->in, p);
+		else
+			h->in = p;
+		h->last = sys_now();
+		return ERR_OK;		/* tcp_recved as it's decrypted */
+	}
 	if (!p) {			/* the server closed: done, or cut short */
 		if (h->state == HTTP_BODY && (h->length < 0 || h->got >= h->length))
 			h->state = HTTP_DONE;
@@ -393,46 +439,64 @@ static void http_err(void *arg, err_t e)
 	struct http *h = arg;
 
 	h->pcb = NULL;		/* lwIP has freed it */
-	if (h->state == HTTP_BODY && h->length < 0 && e == ERR_RST)
+	if (h->secure && h->state > HTTP_CONNECT)
+		h->eof = 1;	/* what came before may still be good */
+	else if (h->state == HTTP_BODY && h->length < 0 && e == ERR_RST)
 		h->state = HTTP_DONE;	/* some servers reset instead of closing */
 	else
 		http_fail(h, e == ERR_RST ? "the server reset the connection" :
 			  "the connection failed");
 }
 
-static err_t http_connected(void *arg, struct tcp_pcb *pcb, err_t e)
+const char *http_request(struct http *h, int *len)
 {
-	struct http *h = arg;
 	static char req[800];
 	int n;
 
-	h->state = HTTP_HEADERS;
-	h->last = sys_now();
 	n = strlen(h->path) + strlen(h->host) + 100;
 	if (n > (int)sizeof(req)) {
 		http_fail(h, "that address is too long");
-		return ERR_OK;
+		return NULL;
 	}
 	strcpy(req, "GET ");
 	strcat(req, h->path);
 	strcat(req, " HTTP/1.0\r\nHost: ");
 	strcat(req, h->host);
-	strcat(req, "\r\nUser-Agent: moose-ds/1\r\nAccept: */*\r\nConnection: close\r\n\r\n");
-	if (tcp_write(pcb, req, strlen(req), TCP_WRITE_FLAG_COPY) != ERR_OK)
+	strcat(req, "\r\nUser-Agent: " NL_AGENT "\r\nAccept: */*\r\nConnection: close\r\n\r\n");
+	*len = strlen(req);
+	return req;
+}
+
+static err_t http_connected(void *arg, struct tcp_pcb *pcb, err_t e)
+{
+	struct http *h = arg;
+	const char *req;
+	int n;
+
+	h->last = sys_now();
+	if (h->secure) {
+		h->state = HTTP_TLS;
+		return ERR_OK;
+	}
+	h->state = HTTP_HEADERS;
+	req = http_request(h, &n);
+	if (!req)
+		return ERR_OK;
+	if (tcp_write(pcb, req, n, TCP_WRITE_FLAG_COPY) != ERR_OK)
 		http_fail(h, "couldn't send the request");
 	tcp_output(pcb);
 	return ERR_OK;
 }
 
-/* "http://host[:port]/path" (http:// optional); -2 for https */
+/* "http://host[:port]/path" (http:// optional), or https:// */
 int http_parse_url(const char *url, char *host, int *port, char *path)
 {
 	const char *p = url, *slash, *colon;
-	int n;
+	int n, secure = !strncasecmp(p, "https://", 8);
 
-	if (!strncmp(p, "https://", 8))
-		return -2;
-	if (!strncmp(p, "http://", 7))
+	if (secure)
+		p += 8;
+	else if (!strncasecmp(p, "http://", 7))
 		p += 7;
 	slash = p + strcspn(p, "/?#");
 	colon = memchr(p, ':', slash - p);
@@ -441,7 +505,7 @@ int http_parse_url(const char *url, char *host, int *port, char *path)
 		return -1;
 	memcpy(host, p, n);
 	host[n] = 0;
-	*port = colon ? atoi(colon + 1) : 80;
+	*port = colon ? atoi(colon + 1) : secure ? 443 : 80;
 	if (strlen(slash) > 600)
 		return -1;
 	path[0] = 0;
@@ -450,13 +514,15 @@ int http_parse_url(const char *url, char *host, int *port, char *path)
 	strcat(path, slash);
 	n = strcspn(path, "#");			/* fragments stay here */
 	path[n] = 0;
-	return *port > 0 && *port < 65536 ? 0 : -1;
+	return *port > 0 && *port < 65536 ? secure : -1;
 }
 
 static void http_close(struct http *h)
 {
 	struct tcp_pcb *pcb = h->pcb;
 
+	if (h->secure && http_tls)
+		http_tls->stop(h);
 	if (!pcb)
 		return;
 	tcp_arg(pcb, NULL);
@@ -493,15 +559,17 @@ static int http_begin(struct http *h)
 	h->status = 0;
 	h->length = -1;
 	h->got = 0;
-	h->hlen = 0;
+	h->hlen = h->hline = h->hskip = h->hseen = 0;
 	h->hdr[0] = 0;
 	h->location[0] = 0;
 	h->last = sys_now();
-	if (r == -2) {
+	h->secure = r == 1;
+	h->eof = 0;
+	if (r == 1 && !http_tls) {
 		http_fail(h, "https isn't supported (only http://)");
 		return -1;
 	}
-	if (r) {
+	if (r < 0) {
 		http_fail(h, "can't read that address");
 		return -1;
 	}
@@ -527,6 +595,8 @@ int http_start(struct http *h, const char *url)
 	h->redirected = 0;
 	h->why = NULL;
 	h->pcb = NULL;
+	h->in = NULL;
+	h->tls = NULL;
 	return http_begin(h);
 }
 
@@ -557,16 +627,16 @@ static int http_redirect(struct http *h)
 			http_fail(h, "redirect address too long");
 			return -1;
 		}
-		strcpy(h->url, "http://");
+		strcpy(h->url, h->secure ? "https://" : "http://");
 		strcat(h->url, h->host);
-		if (h->port != 80) {
+		if (h->port != (h->secure ? 443 : 80)) {
 			strcat(h->url, ":");
 			strcat(h->url, pb + i);
 		}
 		strcat(h->url, loc);
 	} else {
-		if (loc[0] == '/' && strlen(loc) + 6 < sizeof(h->url)) {
-			strcpy(h->url, "http:");
+		if (loc[0] == '/' && strlen(loc) + 7 < sizeof(h->url)) {
+			strcpy(h->url, h->secure ? "https:" : "http:");
 			strcat(h->url, loc);		/* //host/path */
 		} else if (strlen(loc) < sizeof(h->url)) {
 			strcpy(h->url, loc);
@@ -590,6 +660,8 @@ void http_poll(struct http *h)
 			http_fail(h, "no answer for that name (DNS)");
 		return;
 	}
+	if (h->secure && h->state > HTTP_CONNECT && h->state < HTTP_DONE)
+		http_tls->poll(h);
 	if (h->state == HTTP_DONE && h->location[0]) {
 		http_close(h);
 		if (!http_redirect(h))

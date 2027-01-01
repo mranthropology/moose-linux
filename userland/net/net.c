@@ -7,7 +7,9 @@
  *                   or an address. Uses the saved lease, or DHCP first.
  *   net get URL [FILE]
  *                   download over http:// into FILE (default: the URL's
- *                   last part, or index.html); FILE "-" prints it
+ *                   last part, or index.html); FILE "-" prints it.
+ *                   https:// goes to "nets": this program built with TLS
+ *                   (NET_TLS), twice the size, so only loaded for that
  * No stdio: it would add ~20 KB to every run (the binary is loaded from
  * the card into RAM).
  */
@@ -15,14 +17,21 @@
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <time.h>
 #include <unistd.h>
 
+#include "lwip/etharp.h"
 #include "lwip/inet_chksum.h"
 #include "lwip/pbuf.h"
 #include "lwip/raw.h"
 #include "lwip/prot/icmp.h"
 #include "lwip/prot/ip4.h"
 #include "netlib.h"
+#ifdef NET_TLS
+#include "https.h"
+#include "tls.h"
+#endif
 
 static void put(const char *s)
 {
@@ -65,9 +74,30 @@ static void step(unsigned int ms)
 		die("the WiFi connection dropped (wifi join to reconnect)");
 }
 
+/* an https:// address, in net: the same again, by nets beside it */
+static int secure(const char *url, const char *file)
+{
+#ifndef NET_TLS
+	static char u[640];
+
+	if (strncasecmp(url, "https://", 8) || strlen(url) >= sizeof(u))
+		return 0;
+	strcpy(u, url);
+	close(nl_fd());			/* one program at a time has the link */
+	execl("/opt/bin/nets", "nets", "get", u, file, (char *)NULL);
+	die("https needs the nets program (copy it to moose/opt/bin)");
+#endif
+	return 0;
+}
+
 static void start(void)
 {
-	int err = nl_start();
+	int err;
+
+#ifdef NET_TLS
+	https_enable();
+#endif
+	err = nl_start();
 
 	if (err)
 		die(nl_error(err));
@@ -275,6 +305,7 @@ static int get(const char *url, const char *file)
 			put("\n");
 			seen = h.url;
 			h.redirected = 0;
+			secure(h.url, file);
 		}
 		if (h.state == HTTP_BODY && out != 1 && nl_now() - shown >= 1000) {
 			shown = nl_now();
@@ -307,6 +338,15 @@ static int get(const char *url, const char *file)
 	}
 	if (out > 1)
 		close(out);
+#ifdef NET_TLS
+	if (h.secure && https_info.ms && out != 1) {
+		put("\rsecured in ");
+		putn(https_info.ms);
+		put(" ms (");
+		put(https_info.suite);
+		put(")\n");
+	}
+#endif
 	if (h.state == HTTP_FAILED) {
 		if (out > 1)
 			unlink(out_name);		/* don't leave half a file */
@@ -319,6 +359,13 @@ static int get(const char *url, const char *file)
 			write(2, h.hdr, eol ? eol - h.hdr : 12);
 			write(2, ")", 1);
 		}
+#ifdef NET_TLS
+		if (h.secure && https_info.err) {
+			put(" [TLS error ");
+			putn(https_info.err);
+			put("]");
+		}
+#endif
 		write(2, "\n", 1);
 		return 1;
 	}
@@ -339,6 +386,74 @@ static int get(const char *url, const char *file)
 	return 0;
 }
 
+#ifdef NET_TLS
+/*
+ * nets noise: how unpredictable are the moments frames arrive? Times 256
+ * answers from the router, and counts the commonest value of the low 8 bits
+ * of the time between them, in ticks of the DS's 33 MHz timer. All the same
+ * is 0 bits an answer; tls.c relies on 2 of them.
+ */
+static unsigned int when[257];
+static int nwhen;
+
+static void timed(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	if (nwhen < 257)
+		when[nwhen++] = t.tv_sec * 1000000000u + t.tv_nsec;
+}
+
+static int noise(void)
+{
+	static unsigned char seen[256];
+	unsigned int end, t0, asked = 0, lo = ~0u, hi = 0;
+	int i, most = 0, bits = 0, had = -1;
+
+	start();
+	address(0);
+	nl_on_frame = timed;
+	t0 = nl_now();
+	end = t0 + 20000;
+	while (nwhen < 257 && (int)(nl_now() - end) < 0) {
+		if (nwhen != had || nl_now() - asked > 20) {
+			had = nwhen;
+			asked = nl_now();
+			etharp_request(netif_default, netif_ip4_gw(netif_default));
+		}
+		step(5);
+	}
+	if (nwhen < 257)
+		die("the router didn't answer often enough");
+	for (i = 1; i < 257; i++) {
+		unsigned int d = when[i] - when[i - 1];
+		int v = (d / 30) & 255;		/* 29.8 ns a tick */
+
+		if (++seen[v] > most)
+			most = seen[v];
+		if (d < lo)
+			lo = d;
+		if (d > hi)
+			hi = d;
+	}
+	while (most << (bits + 1) <= 256)
+		bits++;
+	put("256 answers in ");
+	putn(nl_now() - t0);
+	put(" ms, ");
+	putn(lo / 1000);
+	put(" to ");
+	putn(hi / 1000);
+	put(" us apart\ncommonest low byte: ");
+	putn(most);
+	put(" times, so about ");
+	putn(bits);
+	put(" bits each (at least 2 needed)\n");
+	return bits < 2;
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	if (argc >= 2 && !strcmp(argv[1], "up")) {
@@ -352,7 +467,12 @@ int main(int argc, char **argv)
 		start();
 		return ping(argv[2], n > 0 && n < 1000 ? n : 4);
 	}
+#ifdef NET_TLS
+	if (argc >= 2 && !strcmp(argv[1], "noise"))
+		return noise();
+#endif
 	if (argc >= 3 && !strcmp(argv[1], "get")) {
+		secure(argv[2], argc > 3 ? argv[3] : NULL);
 		start();
 		return get(argv[2], argc > 3 ? argv[3] : NULL);
 	}

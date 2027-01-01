@@ -112,6 +112,32 @@ static int left(const char *reserve)
 	return kb;
 }
 
+/*
+ * Every page taken, 40 times, with a different number of mappings each time.
+ * The kernel keeps a small record of each mapping, and every few dozen need a
+ * page of their own: somewhere in here that page is wanted when there is none.
+ * The answer must be a plain refusal, not the out-of-memory killer. Returns
+ * the rounds done.
+ */
+static int edge(void)
+{
+	static char *got[200];
+	int round, n, pairs;
+
+	for (round = 0; round < 40; round++) {
+		for (n = 0; n < round && (got[n] = get(8)); n++)
+			;
+		pairs = n;
+		while (n < 200 && (got[n] = get(4)))
+			n++;
+		if (n == 200)
+			break;		/* never refused: no test */
+		while (n--)
+			munmap(got[n], n < pairs ? 8192 : 4096);
+	}
+	return round;
+}
+
 static void blocks(const char *file)
 {
 	static char buf[PG];
@@ -145,6 +171,8 @@ static void blocks(const char *file)
 	before = left("162");
 	printf("fragtest 6: reserve 162: %d KB left; 64: %d KB left\n",
 	       before, left("64"));
+	fflush(stdout);
+	printf("fragtest 7: %d times to the last page: refused\n", edge());
 	fflush(stdout);
 }
 

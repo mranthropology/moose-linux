@@ -93,6 +93,29 @@ for f in core/{init,def,dns,inet_chksum,ip,mem,memp,netif,pbuf,raw,stats,sys,tcp
   LWIP_C="$LWIP_C $L/$f.c"
 done
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -Wno-address $XIPFLAGS -I$U/net -I$L/include -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/net $U/net/net.c $U/net/netlib.c $LWIP_C
+# nets: net again with https (BearSSL 0.6, MIT licence; the checksum is the
+# one Buildroot pins). Random numbers and the time come from tls.c, so the
+# library's own ways to them are off. Small code, but fast where it counts.
+BEAR_SHA=6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14
+fetch $W/src/bearssl-0.6.tar.gz https://bearssl.org/bearssl-0.6.tar.gz https://sources.buildroot.net/bearssl/bearssl-0.6.tar.gz
+echo "$BEAR_SHA  $W/src/bearssl-0.6.tar.gz" | sha256sum -c --quiet || { echo "FAIL: BearSSL checksum"; rm -f $W/src/bearssl-0.6.tar.gz; exit 1; }
+B=$W/bearssl
+rm -rf $B && mkdir -p $B/ds && tar -C $B --strip-components=1 -xzf $W/src/bearssl-0.6.tar.gz
+BEARFLAGS="--sysroot=$SYSROOT -mcpu=arm946e-s -w $XIPFLAGS -DBR_USE_URANDOM=0 -DBR_USE_UNIX_TIME=0 -I$B/inc -I$B/src"
+ls $B/src/*.c $B/src/*/*.c | xargs -P$(nproc) -I{} sh -c 'case {} in
+  */i31_montmul.c|*/i31_muladd.c|*/ec_p256_m31.c|*/ec_c25519_m31.c|*/chacha20_ct.c|*/poly1305_ctmul.c|*/sha2small.c|*/ghash_ctmul.c|*/aes_ct.c|*/aes_ct_enc.c|*/aes_ct_ctr.c) O=-O2;;
+  *) O=-Os;; esac; '"${CROSS}gcc $BEARFLAGS"' $O -c {} -o '$B'/ds/$(basename {} .c).o' || { echo "FAIL: BearSSL"; exit 1; }
+${CROSS}ar rcs $B/ds/libbearssl.a $B/ds/*.o
+${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -Wno-address $XIPFLAGS -DNET_TLS -I$U/net -I$L/include -I$B/inc -Wl,-elf2flt=-s16384 -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/nets $U/net/{net,netlib,https,tls}.c $LWIP_C $B/ds/libbearssl.a
+mkdir -p /out/sd/moose/opt/share
+cp $B/LICENSE.txt /out/sd/moose/opt/share/bearssl-license.txt
+python3 -I /scripts/mkcerts.py /out/sd/moose/opt/share/certs.bin /usr/share/ca-certificates/mozilla/*.crt
+# tlsbench: https's cost, for the boot test
+bash $U/tests/tls/mkchain.sh /tmp/chain
+python3 -I /scripts/mkcerts.py /tmp/chain/certs.bin /tmp/chain/root.pem /usr/share/ca-certificates/mozilla/*.crt
+rm -rf /out/testbin/tls && mkdir -p /out/testbin/tls && cp /tmp/chain/{certs.bin,ec.crt,eci.crt,ec.pk8,rsa.crt,rsai.crt,rsa.pk8} /out/testbin/tls/
+${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -I$B/inc -Wl,-elf2flt=-s32768 -Wl,-move-rodata -Wl,--build-id=none -o /out/testbin/tlsbench $U/tests/tls/tlsbench.c $U/net/tls.c $B/ds/libbearssl.a
+rm -f /out/testbin/*.gdb
 # web: the text browser, a desk app on netlib, also on the card. 16 KB of
 # stack (FLAT's default is 4 KB) for its address handling.
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -Wno-address $XIPFLAGS -I$U/net -I$L/include -Wl,-elf2flt=-s16384 -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/web $U/web/web.c $U/web/page.c $U/net/netlib.c $U/sdk/libdesk.c $LWIP_C
@@ -105,15 +128,16 @@ rm -f /out/sd/moose/opt/bin/*.gdb
 # pieces of free RAM: its code, and its data + bss + stack. The kernel takes
 # an aligned power-of-two block if there is one, else any run of pages (patch
 # 0007). Long runs still get scarce, so the apps keep big buffers in separate
-# malloc'd blocks; fail if one grows.
-for a in net web edit files; do
+# malloc'd blocks; fail if one grows. nets, with TLS in it, is let off: it
+# only loads for https.
+for a in net nets web edit files; do
   $FLTHDR /out/sd/moose/opt/bin/$a | awk -v a=$a '
     /Data Start/{ds=strtonum($3)} /Data End/{de=strtonum($3)} /BSS End/{be=strtonum($3)}
     /Stack Size/{st=strtonum($3)} /Reloc Count/{rc=strtonum($3)}
     function blk(n,  b){b=4096; while (b<n) b*=2; return b}
     END{x=be-de+st; if (rc*4>x) x=rc*4; d=de-ds+x+16;
       printf "%s: code %d KB (block %d KB), data+stack %d KB (block %d KB)\n", a, ds/1024, blk(ds)/1024, d/1024, blk(d)/1024;
-      if (blk(ds) > 131072 || blk(d) > 65536) {print "FAIL: " a "'"'"'s blocks are over 128 KB code / 64 KB data"; exit 1}}' || exit 1
+      if (blk(ds) > (a == "nets" ? 262144 : 131072) || blk(d) > 65536) {print "FAIL: " a "'"'"'s blocks are over 128 KB code / 64 KB data"; exit 1}}' || exit 1
 done
 # desk: the desktop (Phase 8 milestone 2). Its font is the kernel's MINI4x6.
 F=$W/linux-7.3.9/lib/fonts/font_mini_4x6.c
@@ -197,8 +221,13 @@ log step opt
 wait 2500
 type clear; fragtest /opt/bin/net /sd/fill.bin
 enter
-wait 9000
+wait 20000
 log step frag
+wait 2500
+type clear; net get https://example.com/; tlsbench /sd/tls
+enter
+wait 30000
+log step tls
 wait 2500
 type clear
 enter
