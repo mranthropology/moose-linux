@@ -1,0 +1,240 @@
+mm/nommu: start programs from any run of free pages
+
+A private mapping without an MMU is one piece of RAM, and nommu.c gets it
+from alloc_pages_exact(), which needs a free, aligned block of the next
+power of two: 128 KB for a program with 75 KB of code. On a 4 MB Nintendo
+DS such blocks are soon gone, and programs fail to start with hundreds of
+KB free (520 KB in the boot test's fragtest).
+
+When there is no such block, take any run of free pages that is long
+enough; when there is none, drop the clean file cache, whose pages lie
+scattered through free memory, and look again. Report the longest run as
+FreeRun in /proc/meminfo.
+
+Also keep the out-of-memory killer out of this allocation: do_mmap() holds
+nommu_region_sem, which the killer's victim needs in order to exit, so
+waiting for it could deadlock. The caller gets ENOMEM instead.
+
+The approach, and the deadlock, are from Nugget Linux's kernel patch for
+the Mac Plus (github.com/ActionRetro/nugget-linux, GPL-2.0, branch nugdesk:
+alloc_pages_run() and do_mmap_private()), rewritten here for 7.3.9 without
+its Lisa parts.
+
+diff -urN a/fs/drop_caches.c b/fs/drop_caches.c
+--- a/fs/drop_caches.c	2026-12-14 10:18:42.000000000 +0000
++++ b/fs/drop_caches.c	2027-01-01 17:17:28.587761629 +0000
+@@ -48,6 +48,14 @@
+ 	iput(toput_inode);
+ }
+ 
++/* Every clean, unused page of the file cache, given back */
++void drop_pagecache(void)
++{
++	lru_add_drain_all();
++	iterate_supers(drop_pagecache_sb, NULL);
++	count_vm_event(DROP_PAGECACHE);
++}
++
+ static int drop_caches_sysctl_handler(const struct ctl_table *table, int write,
+ 		void *buffer, size_t *length, loff_t *ppos)
+ {
+@@ -59,11 +67,8 @@
+ 	if (write) {
+ 		static int stfu;
+ 
+-		if (sysctl_drop_caches & 1) {
+-			lru_add_drain_all();
+-			iterate_supers(drop_pagecache_sb, NULL);
+-			count_vm_event(DROP_PAGECACHE);
+-		}
++		if (sysctl_drop_caches & 1)
++			drop_pagecache();
+ 		if (sysctl_drop_caches & 2) {
+ 			drop_slab();
+ 			count_vm_event(DROP_SLAB);
+diff -urN a/fs/proc/meminfo.c b/fs/proc/meminfo.c
+--- a/fs/proc/meminfo.c	2026-12-14 10:18:42.000000000 +0000
++++ b/fs/proc/meminfo.c	2027-01-01 17:17:28.587761629 +0000
+@@ -84,6 +84,8 @@
+ #ifndef CONFIG_MMU
+ 	show_val_kb(m, "MmapCopy:       ",
+ 		    (unsigned long)atomic_long_read(&mmap_pages_allocated));
++	/* the biggest single block a program could be given now */
++	show_val_kb(m, "FreeRun:        ", longest_free_run());
+ #endif
+ 
+ 	show_val_kb(m, "SwapTotal:      ", i.totalswap);
+diff -urN a/include/linux/gfp.h b/include/linux/gfp.h
+--- a/include/linux/gfp.h	2026-12-14 10:18:42.000000000 +0000
++++ b/include/linux/gfp.h	2027-01-01 17:17:28.584761641 +0000
+@@ -327,6 +327,11 @@
+ void *alloc_pages_exact_noprof(size_t size, gfp_t gfp_mask) __alloc_size(1);
+ #define alloc_pages_exact(...)			alloc_hooks(alloc_pages_exact_noprof(__VA_ARGS__))
+ 
++#ifndef CONFIG_MMU
++void *alloc_pages_run(unsigned long nr);
++unsigned long longest_free_run(void);
++#endif
++
+ void free_pages_exact(void *virt, size_t size);
+ 
+ __meminit void *alloc_pages_exact_nid_noprof(int nid, size_t size, gfp_t gfp_mask) __alloc_size(2);
+diff -urN a/include/linux/mm.h b/include/linux/mm.h
+--- a/include/linux/mm.h	2026-12-14 10:18:42.000000000 +0000
++++ b/include/linux/mm.h	2027-01-01 17:17:28.586761633 +0000
+@@ -5192,6 +5192,7 @@
+ bool process_shares_mm(const struct task_struct *p, const struct mm_struct *mm);
+ 
+ void drop_slab(void);
++void drop_pagecache(void);
+ 
+ #ifndef CONFIG_MMU
+ #define randomize_va_space 0
+diff -urN a/mm/nommu.c b/mm/nommu.c
+--- a/mm/nommu.c	2026-12-14 10:18:42.000000000 +0000
++++ b/mm/nommu.c	2027-01-01 17:17:28.587761629 +0000
+@@ -956,7 +956,24 @@
+ 	if (sysctl_nr_trim_pages && total - point >= sysctl_nr_trim_pages)
+ 		total = point;
+ 
+-	base = alloc_pages_exact(total << PAGE_SHIFT, GFP_KERNEL);
++	/*
++	 * An aligned block if there is one; else any run of free pages that is
++	 * long enough; else the same with the file cache's pages, scattered
++	 * through free memory, out of the way.
++	 *
++	 * No out-of-memory killer (__GFP_NORETRY): we hold nommu_region_sem,
++	 * which its victim needs to exit, so waiting for it would never end.
++	 */
++	base = alloc_pages_exact(total << PAGE_SHIFT,
++				 GFP_KERNEL | __GFP_NORETRY | __GFP_NOWARN);
++	if (!base) {
++		total = point;
++		base = alloc_pages_run(total);
++	}
++	if (!base) {
++		drop_pagecache();
++		base = alloc_pages_run(total);
++	}
+ 	if (!base)
+ 		goto enomem;
+ 
+diff -urN a/mm/page_alloc.c b/mm/page_alloc.c
+--- a/mm/page_alloc.c	2026-12-14 10:18:42.000000000 +0000
++++ b/mm/page_alloc.c	2027-01-01 17:17:28.587761629 +0000
+@@ -3197,6 +3197,115 @@
+ 	return 1UL << order;
+ }
+ 
++#ifndef CONFIG_MMU
++/*
++ * Walk the zone's runs of free pages: free blocks side by side, whether or
++ * not the buddy allocator could join them. Returns the first pfn of the
++ * shortest run of at least nr pages (to leave the long ones), or 0, and the
++ * length of the longest run in *longest. The caller holds zone->lock.
++ */
++static unsigned long find_free_run(struct zone *zone, unsigned long nr,
++				   unsigned long *longest)
++{
++	unsigned long pfn = zone->zone_start_pfn, end = zone_end_pfn(zone);
++	unsigned long start = pfn, best = 0, best_len = ULONG_MAX;
++
++	*longest = 0;
++	for (;;) {
++		struct page *page = pfn < end ? pfn_to_online_page(pfn) : NULL;
++		unsigned long len;
++
++		if (page && PageBuddy(page)) {
++			pfn += 1UL << buddy_order(page);
++			continue;
++		}
++		len = pfn - start;
++		*longest = max(*longest, len);
++		if (len >= nr && len < best_len) {
++			best = start;
++			best_len = len;
++		}
++		if (pfn >= end)
++			return best;
++		start = ++pfn;
++	}
++}
++
++/**
++ * alloc_pages_run - allocate pages in a row, with no alignment
++ * @nr: how many
++ *
++ * alloc_pages_exact() needs a free block of the next power of two, aligned
++ * to its size. Without an MMU a program's memory must be in one piece but
++ * may start at any page, so this takes any run of free pages that is long
++ * enough. It never reclaims or waits. Each page has its own reference, as
++ * from alloc_pages_exact().
++ *
++ * Return: the first page's address, or NULL.
++ */
++void *alloc_pages_run(unsigned long nr)
++{
++	unsigned long flags, first, pfn, end, longest;
++	struct zone *zone;
++
++	if (!nr)
++		return NULL;
++	for_each_populated_zone(zone) {
++		drain_local_pages(zone);	/* pages freed lately, too */
++		spin_lock_irqsave(&zone->lock, flags);
++		first = find_free_run(zone, nr, &longest);
++		if (first && zone_watermark_ok(zone, 0,
++				min_wmark_pages(zone) + nr, 0, ALLOC_CMA))
++			goto found;
++		spin_unlock_irqrestore(&zone->lock, flags);
++	}
++	return NULL;
++
++found:
++	for (pfn = first; pfn < first + nr; ) {
++		struct page *page = pfn_to_page(pfn);
++		unsigned int order = buddy_order(page);
++
++		del_page_from_free_list(page, zone, order,
++					get_pageblock_migratetype(page));
++		set_page_private(page, order);	/* until it is split, below */
++		pfn += 1UL << order;
++	}
++	end = pfn;
++	spin_unlock_irqrestore(&zone->lock, flags);
++
++	for (pfn = first; pfn < end; ) {
++		struct page *page = pfn_to_page(pfn);
++		unsigned int order = page_private(page);
++
++		post_alloc_hook(page, order, GFP_KERNEL, ALLOC_DEFAULT);
++		set_page_refcounted(page);
++		if (order)
++			split_page(page, order);
++		pfn += 1UL << order;
++	}
++	/* the last block may have been bigger than what was still needed */
++	for (pfn = first + nr; pfn < end; pfn++)
++		__free_page(pfn_to_page(pfn));
++	return page_address(pfn_to_page(first));
++}
++
++/* The longest run of free pages, for /proc/meminfo */
++unsigned long longest_free_run(void)
++{
++	unsigned long flags, longest, most = 0;
++	struct zone *zone;
++
++	for_each_populated_zone(zone) {
++		spin_lock_irqsave(&zone->lock, flags);
++		find_free_run(zone, 1, &longest);
++		spin_unlock_irqrestore(&zone->lock, flags);
++		most = max(most, longest);
++	}
++	return most;
++}
++#endif
++
+ /**
+  * __putback_isolated_page - Return a now-isolated page back where we got it
+  * @page: Page that was isolated

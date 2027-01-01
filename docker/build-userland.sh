@@ -68,6 +68,11 @@ ${CROSS}gcc -mcpu=arm946e-s -Os -nostdlib -ffreestanding -Wl,-elf2flt -Wl,--buil
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/hello1 $U/tests/hello1.c
 rm -f $R/bin/*.gdb
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/mputest $U/tests/mputest.c
+# fragtest: the boot test's check that programs start when free memory is in
+# pieces; the test puts it on its own card image, it isn't in the release
+mkdir -p /out/testbin
+${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o /out/testbin/fragtest $U/tests/fragtest.c
+rm -f /out/testbin/*.gdb
 # draw: both screens + stylus from user space (Phase 8 milestone 1)
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/draw $U/apps/draw.c
 # wifi: the radio through /dev/wifi (scan, join, status)
@@ -97,9 +102,10 @@ for a in edit files; do
 done
 rm -f /out/sd/moose/opt/bin/*.gdb
 # On the DS (no MMU) a program from the card is loaded into two unbroken
-# blocks of free RAM, each rounded up to a power of two: its code, and its
-# data + bss + stack. Big blocks are often not free after a while, so the
-# apps keep big buffers in separate malloc'd blocks; fail if one grows.
+# pieces of free RAM: its code, and its data + bss + stack. The kernel takes
+# an aligned power-of-two block if there is one, else any run of pages (patch
+# 0007). Long runs still get scarce, so the apps keep big buffers in separate
+# malloc'd blocks; fail if one grows.
 for a in net web edit files; do
   $FLTHDR /out/sd/moose/opt/bin/$a | awk -v a=$a '
     /Data Start/{ds=strtonum($3)} /Data End/{de=strtonum($3)} /BSS End/{be=strtonum($3)}
@@ -181,6 +187,11 @@ type clear; cp /bin/hello1 /opt/bin/; echo $HOME > $HOME/note.txt; cat $HOME/not
 enter
 wait 4000
 log step opt
+wait 2500
+type clear; fragtest /opt/bin/net /sd/fill.bin
+enter
+wait 9000
+log step frag
 wait 2500
 type clear
 enter
@@ -344,9 +355,12 @@ echo "apps: no stdio, no malloc"
 rm -f $R/bin/*.gdb
 file $R/bin/hello0 $R/bin/hello1
 file $R/bin/hello1 | grep -q " ram" && { echo "FAIL: hello1 would load to RAM"; exit 1; }
+# min_free_kbytes: the kernel would keep 162 KB from programs; 64 is plenty for
+# its own needs here (Nugget keeps 48 on the Mac Plus)
 cat > $R/etc/inittab <<'TAB'
 ::sysinit:/bin/mount -t proc proc /proc
 ::sysinit:/bin/mount -t ramfs tmp /tmp
+::sysinit:/bin/sh -c 'echo 64 > /proc/sys/vm/min_free_kbytes'
 ::sysinit:/bin/mkdir -p /dev/pts
 ::sysinit:/bin/mount -t devpts devpts /dev/pts
 ::sysinit:/bin/sh -c 'a=$(cut -d" " -f1 /proc/uptime); seq 1 300; b=$(cut -d" " -f1 /proc/uptime); echo "scroll-bench: 300 lines $a $b" > /tmp/bench'

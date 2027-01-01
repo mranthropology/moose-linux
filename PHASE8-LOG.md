@@ -297,3 +297,24 @@ Button typing on the on-screen keyboard was requested. It's in both keyboards: t
 ## 2026-12-16: D-pad typing confirmed on hardware
 
 The test DS Lite, build c36cd26: typing with the D-pad and A works. Worm still plays with the D-pad.
+
+## 2027-01-01: Programs start when free memory is in pieces
+
+Adapted from Nugget Linux's work on the same problem on the Mac Plus (its `nugdesk` branch). Kernel patch 0007.
+- **The problem:** without an MMU a program's code is one piece of RAM, and the kernel only looked for an aligned power-of-two block: 128 KB for `net`'s 75 KB or `web`'s 91 KB. On the first hardware test of the apps, they could fail to open with plenty of memory free.
+- **The fix, in order:** an aligned block if there is one; else any run of free pages that is long enough; else drop the clean file cache and look again.
+- **No out-of-memory killer there:** the allocation holds a lock the killer's victim needs in order to exit, so it could hang. The program gets "out of memory" instead.
+- **Smaller reserve:** `min_free_kbytes` is 64, set in `inittab`. The kernel chose 162.
+- **`FreeRun` in `/proc/meminfo`:** the longest run of free pages. The home screen shows it as "largest".
+
+**Measured in the emulator** with `userland/tests/fragtest.c`, which breaks up memory until no 128 KB block is left:
+
+| | Before | After |
+|---|---|---|
+| Start `net`, 520 KB free | fails | starts |
+| The same with the file cache filling the gaps | fails | starts |
+| KB left when a single page is refused (reserve 162, then 64) | not measured | 160, then 64 |
+
+200 rounds of taking and freeing 76 KB lost no memory. A 2 MB request is refused cleanly, and taking all of memory killed nothing.
+
+Boot test: 60 checks, all passing (new: `frag-start`, `frag-blocks`). 972 KB free at boot. Not yet on hardware: step 17 of `HARDWARE-TEST.md`, which includes WiFi with the smaller reserve.

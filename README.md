@@ -122,6 +122,8 @@ downloaded at build time keep their own licenses: Linux and BusyBox
 
 The BusyBox base config, the ROMfs/FLAT approach and the Docker build layout
 follow [Nugget Linux](https://github.com/ActionRetro/nugget-linux) (GPL-2.0).
+So does kernel patch 0007, which lets programs start when free memory is in
+pieces.
 The WiFi driver follows GBATEK's hardware documentation and was cross-checked
 against the MIT-licensed [dswifi](https://github.com/blocksds/dswifi) and the
 earlier DSLinux driver. The 4x6 glyph table comes from the kernel's

@@ -777,8 +777,9 @@ static void set_note(const char *s)
 
 /*
  * Free the kernel's cache of file data before starting an app: on the DS
- * (no MMU) a program needs unbroken blocks of free RAM, and cached pages
- * scattered through memory break them up.
+ * (no MMU) a program needs unbroken pieces of free RAM, and cached pages
+ * scattered through memory break them up. The kernel drops clean ones itself
+ * when it must (patch 0007); this also writes out the dirty ones first.
  */
 static void drop_caches(void)
 {
@@ -1103,18 +1104,27 @@ static void draw_strip(void)
 }
 
 /* task view, y 24-47: a note, or free memory and the clock */
-static int mem_free_kb(void)
+static int meminfo_kb(const char *key)
 {
-	char b[160], *p;
-	int fd = open("/proc/meminfo", O_RDONLY), n;
+	char b[161], *p;
+	int fd = open("/proc/meminfo", O_RDONLY), n, have = 0, kb = -1;
 
 	if (fd < 0)
 		return -1;
-	n = read(fd, b, sizeof(b) - 1);
+	while ((n = read(fd, b + have, sizeof(b) - 1 - have)) > 0) {
+		have += n;
+		b[have] = 0;
+		p = strstr(b, key);
+		if (p && strchr(p, '\n')) {
+			kb = atoi(p + strlen(key));
+			break;
+		}
+		n = have < 40 ? have : 40;	/* a line is 28 characters */
+		memmove(b, b + have - n, n);
+		have = n;
+	}
 	close(fd);
-	b[n > 0 ? n : 0] = 0;
-	p = strstr(b, "MemFree:");
-	return p ? atoi(p + 8) : -1;
+	return kb;
 }
 
 static char info_shown[40], info_clock[8];
@@ -1128,7 +1138,7 @@ static void draw_info(int force)
 		snprintf(s, sizeof(s), "%s", note);
 	} else {
 		clock_text(c, sizeof(c));
-		snprintf(s, sizeof(s), "%d KB free", mem_free_kb());
+		snprintf(s, sizeof(s), "%d KB free", meminfo_kb("MemFree:"));
 	}
 	if (!force && !strcmp(s, info_shown) && !strcmp(c, info_clock))
 		return;
@@ -1259,7 +1269,8 @@ static void draw_status(int force)
 	snprintf(l[1], sizeof(l[1]), "%02d:%02d", w.h, w.min);
 	snprintf(l[2], sizeof(l[2]), "%.3s %d %.3s %d", days + 3 * w.wday,
 		 w.d, mons + 3 * (w.mon - 1), w.y);
-	snprintf(l[3], sizeof(l[3]), "memory %d KB free", mem_free_kb());
+	snprintf(l[3], sizeof(l[3]), "memory %d KB, largest %d",
+		 meminfo_kb("MemFree:"), meminfo_kb("FreeRun:"));
 	if (!statfs("/sd", &sf) && sf.f_type == 0x4d44)	/* FAT: the card */
 		snprintf(l[4], sizeof(l[4]), "card   %lu KB free",
 			 (unsigned long)((unsigned long long)sf.f_bavail *

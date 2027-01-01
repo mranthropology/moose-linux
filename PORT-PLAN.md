@@ -205,7 +205,7 @@ Revised 2026-12-15 after reading Nugget's `desktop/README.md`, `userland/nugdesk
 4. Which emulator gives the best scripted-test hooks: DeSmuME Lua, BizHawk + melonDS, or melonDS directly?
 5. Can the DSi ARM9 own the SDMMC controller directly (SCFG), and does `tmio_mmc` fit?
 6. Does `ath6kl` support the DSi Wi-Fi chip revision?
-7. Which of Nugget's core-kernel memory changes are architecture-independent and portable as-is?
+7. Which of Nugget's core-kernel memory changes are architecture-independent and portable as-is? Partly answered 2027-01-01: programs from any run of free pages, dropping the file cache when needed, keeping the out-of-memory killer out of `do_mmap()`, and a smaller reserve, all in (patch 0007, `PHASE8-LOG.md`). Its `slub`, `pipe` and `binfmt_flat` changes haven't been tried.
 
 ## Sources
 

@@ -18,7 +18,8 @@ sleep 2
 # Line-buffered: the kernel's debug console (nocash) prints to stdout.
 # The card: a FAT16 image in the GBA slot's emulated CompactFlash, which the
 # test image's DLDI driver (boot/dldi-mpcf) reads and writes
-python3 -I /emu/fatimg.py make $T/card.img "hello.txt=hello from the card
+head -c 1200000 /dev/zero > /tmp/fill.bin	# for fragtest: fills the file cache
+python3 -I /emu/fatimg.py make $T/card.img "fill.bin=@/tmp/fill.bin" "moose/opt/bin/fragtest=@/out/testbin/fragtest" "hello.txt=hello from the card
 " "moose/opt/bin/net=@/out/sd/moose/opt/bin/net" "moose/opt/bin/web=@/out/sd/moose/opt/bin/web" "moose/opt/bin/edit=@/out/sd/moose/opt/bin/edit" "moose/opt/bin/files=@/out/sd/moose/opt/bin/files"
 stdbuf -oL desmume-cli --disable-sound --cflash-image $T/card.img /out/$ROM > $T/emu.log 2>&1 &
 EMU=$!
@@ -213,6 +214,7 @@ if [ $booted = 0 ]; then
   waitlog 'desk: step date' && screen date
   waitlog 'desk: step sd' && screen sd
   waitlog 'desk: step opt' && screen opt
+  waitlog 'desk: step frag' 30 && screen frag
   waitlog 'desk: step dpad' && screen dpad
   waitlog 'desk: step web' 25 && { screen web; both webpair; }
   waitlog 'desk: step weblink' && screen weblink
@@ -316,6 +318,17 @@ img=$(python3 -I /emu/fatimg.py cat $T/card.img moose.txt 2>&1)
 check sd-image $? "the card image, read on the host: moose.txt = '$img'; $(python3 -I /emu/fatimg.py ls $T/card.img | tr '\n' ' ')"
 grep -q '^/ # df$' $T/dpad.txt 2>/dev/null && grep -q '^Filesystem' $T/dpad.txt
 check dpad-desk $? "desk's terminal, D-pad and A: $(grep -m1 '^/ # df' $T/dpad.txt 2>/dev/null); then $(grep -m1 -o '^Filesystem' $T/dpad.txt 2>/dev/null)"
+# no 128 KB block free (fragtest): a 75 KB program must still start, from
+# a run of free pages, and again with the file cache in the gaps. Then the
+# allocator's edges: the cache dropped for a block, a refusal, no lost
+# pages, and all of memory taken without anything being killed
+grep -q '^fragtest 1: started' $T/frag.txt 2>/dev/null && grep -q '^fragtest 2: started' $T/frag.txt
+check frag-start $? "$(grep -E '^(in pieces|fragtest [12]|cache)' $T/frag.txt 2>/dev/null | tr '\n' ';')"
+lost=$(sed -n 's/^fragtest 5: 200 times 76 KB: \(-*[0-9]*\) KB .*/\1/p' $T/frag.txt 2>/dev/null)
+grep -q '^fragtest 3: .*: yes' $T/frag.txt 2>/dev/null && grep -q '^fragtest 4: .*refused' $T/frag.txt &&
+  [ "${lost:-999}" -le 16 ] && grep -q '^fragtest 6: .*KB left$' $T/frag.txt; fb=$?
+! grep -qi 'out of memory' $T/kernel.log; [ $? = 0 ] && [ $fb = 0 ]
+check frag-blocks $? "$(grep '^fragtest [3-6]' $T/frag.txt 2>/dev/null | tr '\n' ';')"
 # the browser, from the card: its start page, a link chosen, opening it
 # without WiFi, and typing an address
 grep -q 'Moose Web' $T/web.txt 2>/dev/null && grep -q 'FrogFind' $T/web.txt
