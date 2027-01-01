@@ -38,11 +38,12 @@ int nl_resolve_start(const char *host, ip_addr_t *out);	/* 1 done, 0 asking, -1 
 int nl_resolve_poll(ip_addr_t *out);			/* 1, 0, -1 */
 
 /*
- * HTTP/1.0 GET (http:// only), following up to 5 redirects. Body bytes go
+ * HTTP/1.0 GET (http://, and https:// in a program that calls
+ * https_enable(): see https.h), following up to 5 redirects. Body bytes go
  * to the sink as they arrive. Poll it until state is HTTP_DONE or
  * HTTP_FAILED (then why says what went wrong).
  */
-enum { HTTP_IDLE, HTTP_DNS, HTTP_CONNECT, HTTP_HEADERS, HTTP_BODY,
+enum { HTTP_IDLE, HTTP_DNS, HTTP_CONNECT, HTTP_TLS, HTTP_HEADERS, HTTP_BODY,
        HTTP_DONE, HTTP_FAILED };
 
 struct http {
@@ -60,19 +61,36 @@ struct http {
 	void *pcb;
 	ip_addr_t to;
 	char hdr[2048];
-	int hlen;
+	int hlen, hline, hskip, hseen;
 	char location[640];
 	unsigned int last;
+	int secure, eof;		/* https://; the server has closed */
+	struct pbuf *in;		/* received, not yet decrypted */
+	void *tls;
 };
 
 int http_start(struct http *h, const char *url);	/* 0, or -1 (h->why) */
 void http_poll(struct http *h);	/* timeouts and redirects; call each loop */
 void http_stop(struct http *h);	/* abandon a transfer */
 void http_feed(struct http *h, const char *p, int n);	/* the reply's bytes (tests) */
+/* 0 http, 1 https, -1 can't be read */
 int http_parse_url(const char *url, char *host, int *port, char *path);
-/* a header of the reply (after HTTP_HEADERS): 1 if it's there */
+/*
+ * a header of the reply (after HTTP_HEADERS): 1 if it's there. Only
+ * Content-*, Location and Transfer-Encoding are kept: some sites send many KB.
+ */
 int http_header(struct http *h, const char *name, char *val, int size);
 
 unsigned int nl_now(void);	/* monotonic milliseconds */
+
+/* for https.c */
+struct http_tls {
+	void (*poll)(struct http *h);	/* from HTTP_TLS on */
+	void (*stop)(struct http *h);
+};
+extern const struct http_tls *http_tls;	/* NULL: no https */
+extern void (*nl_on_frame)(void);	/* each frame, as it arrives */
+void http_fail(struct http *h, const char *why);
+const char *http_request(struct http *h, int *len);	/* NULL: failed */
 
 #endif

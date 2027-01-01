@@ -32,7 +32,8 @@ Tested on a DS Lite with a DSpico flashcart; everything also runs in DeSmuME.
 - **WiFi (open networks):** `wifi scan`, `wifi join NAME`. The kernel's own
   TCP/IP stack doesn't fit in 4 MB, so networking is a user program built on
   [lwIP](https://savannah.nongnu.org/projects/lwip/): `net up` (DHCP),
-  `net ping HOST`, `net get URL` (http:// downloads). The DS's radio is
+  `net ping HOST`, `net get URL` (downloads; https:// too, over TLS 1.2 with
+  [BearSSL](https://bearssl.org/), not yet tried on a DS). The DS's radio is
   802.11b only, with no WPA; WEP isn't supported yet.
 - **Web browser (`web`, desk's Web icon):** plain http:// pages as text,
   links chosen with the D-pad, an address bar and simple search forms.
@@ -118,7 +119,8 @@ every push and uploads `out/test/` and the built image as an artifact.
 
 GPL-2.0 ([`COPYING`](COPYING)), like the kernel it patches. Components
 downloaded at build time keep their own licenses: Linux and BusyBox
-(GPL-2.0), uClibc-ng (LGPL-2.1), lwIP (BSD-3-Clause).
+(GPL-2.0), uClibc-ng (LGPL-2.1), lwIP (BSD-3-Clause), BearSSL
+(MIT). The root certificates' names and keys come from Mozilla's list.
 
 The BusyBox base config, the ROMfs/FLAT approach and the Docker build layout
 follow [Nugget Linux](https://github.com/ActionRetro/nugget-linux) (GPL-2.0).

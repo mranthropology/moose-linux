@@ -75,6 +75,9 @@ jobs:
       - name: Build kernel, DTB, stubs and .nds
         run: ./boot.sh
 
+      - name: Test https against good and bad servers
+        run: ./tls-test.sh
+
       - name: Boot test (DeSmuME)
         run: BOOT_TIMEOUT=120 ./test-boot.sh
 

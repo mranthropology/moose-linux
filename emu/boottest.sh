@@ -19,7 +19,7 @@ sleep 2
 # The card: a FAT16 image in the GBA slot's emulated CompactFlash, which the
 # test image's DLDI driver (boot/dldi-mpcf) reads and writes
 head -c 1200000 /dev/zero > /tmp/fill.bin	# for fragtest: fills the file cache
-python3 -I /emu/fatimg.py make $T/card.img "fill.bin=@/tmp/fill.bin" "moose/opt/bin/fragtest=@/out/testbin/fragtest" "hello.txt=hello from the card
+python3 -I /emu/fatimg.py make $T/card.img "fill.bin=@/tmp/fill.bin" "moose/opt/bin/fragtest=@/out/testbin/fragtest" "moose/opt/bin/tlsbench=@/out/testbin/tlsbench" "moose/opt/bin/nets=@/out/sd/moose/opt/bin/nets" $(for f in /out/testbin/tls/*; do echo "tls/${f##*/}=@$f"; done) "hello.txt=hello from the card
 " "moose/opt/bin/net=@/out/sd/moose/opt/bin/net" "moose/opt/bin/web=@/out/sd/moose/opt/bin/web" "moose/opt/bin/edit=@/out/sd/moose/opt/bin/edit" "moose/opt/bin/files=@/out/sd/moose/opt/bin/files"
 stdbuf -oL desmume-cli --disable-sound --cflash-image $T/card.img /out/$ROM > $T/emu.log 2>&1 &
 EMU=$!
@@ -215,6 +215,7 @@ if [ $booted = 0 ]; then
   waitlog 'desk: step sd' && screen sd
   waitlog 'desk: step opt' && screen opt
   waitlog 'desk: step frag' 30 && screen frag
+  waitlog 'desk: step tls' 90 && screen tls
   waitlog 'desk: step dpad' && screen dpad
   waitlog 'desk: step web' 25 && { screen web; both webpair; }
   waitlog 'desk: step weblink' && screen weblink
@@ -326,9 +327,14 @@ grep -q '^fragtest 1: started' $T/frag.txt 2>/dev/null && grep -q '^fragtest 2: 
 check frag-start $? "$(grep -E '^(in pieces|fragtest [12]|cache)' $T/frag.txt 2>/dev/null | tr '\n' ';')"
 lost=$(sed -n 's/^fragtest 5: 200 times 76 KB: \(-*[0-9]*\) KB .*/\1/p' $T/frag.txt 2>/dev/null)
 grep -q '^fragtest 3: .*: yes' $T/frag.txt 2>/dev/null && grep -q '^fragtest 4: .*refused' $T/frag.txt &&
-  [ "${lost:-999}" -le 16 ] && grep -q '^fragtest 6: .*KB left$' $T/frag.txt; fb=$?
+  [ "${lost:-999}" -le 16 ] && grep -q '^fragtest 6: .*KB left$' $T/frag.txt &&
+  grep -q '^fragtest 7: 40 times' $T/frag.txt; fb=$?
 ! grep -qi 'out of memory' $T/kernel.log; [ $? = 0 ] && [ $fb = 0 ]
-check frag-blocks $? "$(grep '^fragtest [3-6]' $T/frag.txt 2>/dev/null | tr '\n' ';')"
+check frag-blocks $? "$(grep '^fragtest [3-7]' $T/frag.txt 2>/dev/null | tr '\n' ';')"
+# https: net hands an https address to nets, which loads and finds no WiFi;
+# tlsbench secures two made-up sites over memory and moves 64 KB from each
+grep -q '^net: .*wifi join' $T/tls.txt 2>/dev/null && [ "$(grep -c '^tlsbench .*secured [0-9]* ms, then [0-9]* KB/s$' $T/tls.txt)" = 2 ]
+check tls $? "$(grep '^net:\|^tlsbench' $T/tls.txt 2>/dev/null | tr '\n' ';')"
 # the browser, from the card: its start page, a link chosen, opening it
 # without WiFi, and typing an address
 grep -q 'Moose Web' $T/web.txt 2>/dev/null && grep -q 'FrogFind' $T/web.txt

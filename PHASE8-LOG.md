@@ -322,3 +322,37 @@ Boot test: 60 checks, all passing (new: `frag-start`, `frag-blocks`). 972 KB fre
 ## 2027-01-01: Memory fixes confirmed on hardware
 
 The test DS Lite, v0.3.1 (build 45af67b): apps open every time, and WiFi still works with the kernel's reserve at 64 KB.
+
+## 2027-01-01: https for `net get`
+
+A test, to see what secure connections cost on the DS. The browser is unchanged: it still sends https links through FrogFind.
+- **`nets`:** `net` built again with [BearSSL](https://bearssl.org/) 0.6 (MIT). `net` starts it for an `https://` address, or a redirect to one, so `net` itself stays small.
+- **TLS 1.2 only:** BearSSL has no TLS 1.3, and its last release is from 2018. ECDHE with ChaCha20 or AES-GCM; signatures with SHA-1 or MD5 are refused.
+- **Certificates:** `opt/share/certs.bin` has the name and key of each of Mozilla's 148 roots (65 KB). Only the ones a server's chain names are read from it. The site's name and the dates are checked, so the clock has to be right. There's no check for revoked certificates.
+- **Random numbers:** the kernel's pool, hashed with the arrival times of WiFi frames and a seed kept on the card (`moose/seed`), which is replaced before each use. Without a seed, `nets` first times 128 answers from the router. `nets noise` measures how unpredictable those times are. That can only be learned on a real DS.
+- **Long headers:** netlib now keeps only the headers it uses. Four of the first sites tried send more than the 2 KB it had room for.
+
+**Cost**, from the emulator with `tlsbench` (both ends in memory, only the DS's side timed; the emulator's timing is approximate):
+
+| | EC certificates, ChaCha20 | RSA certificates, AES-128 |
+|---|---|---|
+| Securing the connection | 3.4 s | 1.1 s |
+| Then decrypting | 582 KB/s | 129 KB/s |
+
+Memory: 145 KB of code, 47 KB of data and stack, and 24 KB for the connection, besides what lwIP takes. About 5.6 KB of stack is used, of 16.
+
+**Tests:** `tls-test.sh` runs the same code on the build computer against made-up servers. It refuses an expired certificate, one not valid yet, the wrong name, an unknown authority, a SHA-1 signature, data changed on the way, a page cut short and a TLS 1.3-only server. Of 17 real sites tried that way, all 17 were secured and 14 gave their page; the New York Times, NPR and Reddit refused the request itself. Four of badssl.com's bad certificates were refused.
+
+Boot test: 61 checks (new: `tls`). One run in three failed on an older kernel bug, fixed in the next entry.
+
+Not yet on hardware: step 18 of `HARDWARE-TEST.md`.
+
+## 2027-01-01: No program killed when memory runs out
+
+The boot test's `fragtest`, which takes all of memory on purpose, was sometimes killed by the out-of-memory killer. v0.3.1 has this bug too.
+- **The cause:** patch 0007 kept the killer out of the memory a program asks for, but not out of the three small records the kernel makes of each mapping. Now and then a record needs a new page, and there was none left.
+- **Worse than it looked:** one of the three is made while holding the lock that the killer's victim needs to exit, so the DS could have hung. That was found by reading the code; it has not been seen.
+- **The fix, in patch 0007:** all three refuse instead, and the program gets "out of memory".
+- **The test:** `fragtest` now also runs out of memory 40 times, with a different number of mappings each time, to meet that moment.
+
+With the old kernel the new test was killed. With the new one, two full boot tests passed, 61 checks each. 972 KB free at boot, as before. Not yet on hardware.

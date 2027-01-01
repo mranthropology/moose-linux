@@ -79,7 +79,7 @@ Type `desk` and press `RET`.
     - `cd /home` (on the card), then `net get http://example.com/`: it should print `saved index.html: N bytes ...` and `cat index.html` shows the page's HTML.
     - `net get http://example.com/ -` prints the page instead of saving it.
     - A bigger file, to see the speed, for example `net get http://ipv4.download.thinkbroadband.com/1MB.zip` (1 MB; it shows KB so far each second). Expect something like 50 to 150 KB/s.
-    - Only `http://` works; an `https://` address says so. Many sites redirect http to https, and then it stops with that message.
+    - For `https://`, see step 18.
 13. **The web browser** (new build, and copy both `out/sd/moose/opt/bin/web` and `net` to the card's `moose/opt/bin`). Join first with `wifi join NAME` in a terminal, then in desk open **Web** from the home screen. If two other apps are open, close one first: desk has room for two (it says so). If an app can't start, desk says why for a few seconds, for example "web: not enough free memory".
     - The start page should show **Moose Web**, a search field and three links. Press Down to move between them (the chosen one turns white on blue, and the bottom line shows where it goes), Left and Right to page.
     - Choose **FrogFind** and press A. The bottom line should go through "getting an address", "looking up frogfind.com" and "loading", then show FrogFind's page.
@@ -117,6 +117,12 @@ Type `desk` and press `RET`.
     - Join WiFi and load a few pages too: the kernel now keeps less memory back for itself (64 KB, was 162), and the emulator can't test the radio.
 - Two apps can run at once (their pictures live in spare video memory); desk asks you to close one before a third.
 - The buttons type into the front terminal: the D-pad and A through the green highlight on desk's keyboard, Start Enter, B Backspace, Select Tab, X space, Y `/`. L and R latch Shift and Ctrl. Apps in front (worm, setup) still get the D-pad and A directly.
+18. **https with `net get`** (copy the new `opt` folder to the card's `moose` again: it has `net`, `nets` and `share/certs.bin`). Set the clock first (Setup), since certificates have dates. Joined (`wifi join`), then `cd /home` and:
+    - `/opt/bin/nets noise`: times the router's answers, to see whether they are unpredictable enough for random numbers. It should say at least 2 bits each; please note the numbers.
+    - `net get https://example.com/`: it should print `secured in N ms (...)` and then `saved index.html`. Note N. The emulator says 1 to 4 seconds.
+    - `net get https://en.wikipedia.org/wiki/Nintendo_DS nds.html`: 720 KB, to see the speed.
+    - `net get https://expired.badssl.com/` and `net get https://wrong.host.badssl.com/`: both must be refused, each with its reason.
+    - The first one again from a terminal on the desk with an app open, to see that it fits in memory.
 
 ## What to report
 
