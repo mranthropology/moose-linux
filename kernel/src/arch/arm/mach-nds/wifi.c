@@ -5,7 +5,7 @@
  * The WiFi chip is wired only to the ARM7. Its firmware (boot/arm7) powers
  * the radio up on the first request, scans, joins open networks, and turns
  * 802.11 data frames into Ethernet frames and back. Messages over the IPC
- * FIFO (protocol v5, see boot/arm7/arm7.h, which this file mirrors):
+ * FIFO (protocol v6, see boot/arm7/arm7.h, which this file mirrors):
  *   ARM9 -> ARM7  WIFI_BUF   0x7  [27:0] address of the shared area below
  *                 WIFI_SCAN  0x8  scan every channel, results in the area
  *                 WIFI_JOIN  0x9  join the network in the area's join_*
@@ -81,7 +81,8 @@ struct nds_wifi_shared {
 	u8 join_ssid[32];
 	u32 rx_ring, tx_ring;
 	u8 rx_slots, tx_slots;
-	u8 pad[6];
+	u8 want;		/* scan for join_ssid only, a few times over */
+	u8 pad[5];
 } __packed;
 
 struct nds_wifi_slot {
@@ -221,9 +222,13 @@ static void nds_wifi_status(struct nds_wifi *w)
 	}
 }
 
-static int nds_wifi_do_scan(struct nds_wifi *w)
+/* want: look for the network in join_ssid, up to 4 times over (~10 s) */
+static int nds_wifi_do_scan(struct nds_wifi *w, bool want)
 {
-	int err = nds_wifi_ask(w, REQ_WIFI_SCAN, WIFI_EV_SCAN, 5000);
+	int err;
+
+	w->sh->want = want;
+	err = nds_wifi_ask(w, REQ_WIFI_SCAN, WIFI_EV_SCAN, want ? 16000 : 5000);
 
 	if (err) {
 		nds_wifi_print(w, "scan: no answer from the ARM7 (%d)\n", err);
@@ -244,7 +249,7 @@ static int nds_wifi_scan(struct nds_wifi *w)
 		nds_wifi_print(w, "scan: joined to a network; \"leave\" first\n");
 		return -EBUSY;
 	}
-	err = nds_wifi_do_scan(w);
+	err = nds_wifi_do_scan(w, false);
 	if (err)
 		return err;
 	n = min_t(int, w->event & 0xff, NDS_WIFI_APS);
@@ -294,8 +299,9 @@ static int nds_wifi_join(struct nds_wifi *w, const char *name)
 	}
 	if (w->joined)
 		nds_wifi_leave(w);
-	nds_wifi_print(w, "looking for %s...\n", name);
-	err = nds_wifi_do_scan(w);
+	sh->join_ssid_len = len;
+	memcpy(sh->join_ssid, name, len);
+	err = nds_wifi_do_scan(w, true);
 	if (err)
 		return err;
 	n = min_t(int, w->event & 0xff, NDS_WIFI_APS);
@@ -317,8 +323,6 @@ static int nds_wifi_join(struct nds_wifi *w, const char *name)
 	}
 	memcpy(sh->join_bssid, best->bssid, 6);
 	sh->join_channel = best->channel;
-	sh->join_ssid_len = len;
-	memcpy(sh->join_ssid, name, len);
 	memset(w->rx, 0, NDS_WIFI_RX * sizeof(*w->rx));
 	memset(w->tx, 0, NDS_WIFI_TX * sizeof(*w->tx));
 	nds_slot_sync(w->rx, NDS_WIFI_RX * sizeof(*w->rx));

@@ -1,6 +1,6 @@
 diff -urN a/arch/arm/mach-nds/Kconfig b/arch/arm/mach-nds/Kconfig
---- a/arch/arm/mach-nds/Kconfig	2026-12-16 18:34:23.210369606 +0000
-+++ b/arch/arm/mach-nds/Kconfig	2026-12-16 18:34:23.223369143 +0000
+--- a/arch/arm/mach-nds/Kconfig	2027-01-01 19:56:46.503535132 +0000
++++ b/arch/arm/mach-nds/Kconfig	2027-01-01 19:56:46.506535312 +0000
 @@ -6,7 +6,53 @@
  	select USE_OF
  	select NO_IOPORT_MAP
@@ -56,8 +56,8 @@ diff -urN a/arch/arm/mach-nds/Kconfig b/arch/arm/mach-nds/Kconfig
 +	  into the kernel image when it starts it (a 16 KB stub in .data).
 +	  Partitions show up as /dev/dldi1 and so on.
 diff -urN a/arch/arm/mach-nds/Makefile b/arch/arm/mach-nds/Makefile
---- a/arch/arm/mach-nds/Makefile	2026-12-16 18:34:23.210369606 +0000
-+++ b/arch/arm/mach-nds/Makefile	2026-12-16 18:34:23.221369215 +0000
+--- a/arch/arm/mach-nds/Makefile	2027-01-01 19:56:46.503535132 +0000
++++ b/arch/arm/mach-nds/Makefile	2027-01-01 19:56:46.506535312 +0000
 @@ -1,2 +1,6 @@
  # SPDX-License-Identifier: GPL-2.0-only
 -obj-y := nds.o
@@ -68,7 +68,7 @@ diff -urN a/arch/arm/mach-nds/Makefile b/arch/arm/mach-nds/Makefile
 +obj-$(CONFIG_NDS_DLDI) += dldi.o dldi_stub.o
 diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 --- a/arch/arm/mach-nds/arm7.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/arm7.c	2026-12-16 18:34:23.224369108 +0000
++++ b/arch/arm/mach-nds/arm7.c	2027-01-01 19:56:46.507535372 +0000
 @@ -0,0 +1,387 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -459,7 +459,7 @@ diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 +builtin_platform_driver(nds_arm7_driver);
 diff -urN a/arch/arm/mach-nds/dldi.c b/arch/arm/mach-nds/dldi.c
 --- a/arch/arm/mach-nds/dldi.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/dldi.c	2026-12-16 18:34:23.227369001 +0000
++++ b/arch/arm/mach-nds/dldi.c	2027-01-01 19:56:46.507535372 +0000
 @@ -0,0 +1,300 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -763,7 +763,7 @@ diff -urN a/arch/arm/mach-nds/dldi.c b/arch/arm/mach-nds/dldi.c
 +builtin_platform_driver(dldi_driver);
 diff -urN a/arch/arm/mach-nds/dldi_stub.S b/arch/arm/mach-nds/dldi_stub.S
 --- a/arch/arm/mach-nds/dldi_stub.S	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/dldi_stub.S	2026-12-16 18:34:23.226369037 +0000
++++ b/arch/arm/mach-nds/dldi_stub.S	2027-01-01 19:56:46.507535372 +0000
 @@ -0,0 +1,43 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
@@ -810,7 +810,7 @@ diff -urN a/arch/arm/mach-nds/dldi_stub.S b/arch/arm/mach-nds/dldi_stub.S
 +	.org	nds_dldi + (1 << DLDI_SPACE_LOG2)
 diff -urN a/arch/arm/mach-nds/fb.c b/arch/arm/mach-nds/fb.c
 --- a/arch/arm/mach-nds/fb.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/fb.c	2026-12-16 18:34:23.225369072 +0000
++++ b/arch/arm/mach-nds/fb.c	2027-01-01 19:56:46.507535372 +0000
 @@ -0,0 +1,179 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -993,7 +993,7 @@ diff -urN a/arch/arm/mach-nds/fb.c b/arch/arm/mach-nds/fb.c
 +builtin_platform_driver(nds_fb_driver);
 diff -urN a/arch/arm/mach-nds/irq.c b/arch/arm/mach-nds/irq.c
 --- a/arch/arm/mach-nds/irq.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/irq.c	2026-12-16 18:34:23.220369250 +0000
++++ b/arch/arm/mach-nds/irq.c	2027-01-01 19:56:46.508535431 +0000
 @@ -0,0 +1,100 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -1097,7 +1097,7 @@ diff -urN a/arch/arm/mach-nds/irq.c b/arch/arm/mach-nds/irq.c
 +IRQCHIP_DECLARE(nds_irq, "nintendo,nds-irq", nds_irq_of_init);
 diff -urN a/arch/arm/mach-nds/keypad.c b/arch/arm/mach-nds/keypad.c
 --- a/arch/arm/mach-nds/keypad.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/keypad.c	2026-12-16 18:34:23.228368965 +0000
++++ b/arch/arm/mach-nds/keypad.c	2027-01-01 19:56:46.508535431 +0000
 @@ -0,0 +1,112 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -1212,8 +1212,8 @@ diff -urN a/arch/arm/mach-nds/keypad.c b/arch/arm/mach-nds/keypad.c
 +MODULE_DESCRIPTION("Nintendo DS ARM9 buttons");
 +MODULE_LICENSE("GPL");
 diff -urN a/arch/arm/mach-nds/nds.c b/arch/arm/mach-nds/nds.c
---- a/arch/arm/mach-nds/nds.c	2026-12-16 18:34:23.211369570 +0000
-+++ b/arch/arm/mach-nds/nds.c	2026-12-16 18:34:23.222369179 +0000
+--- a/arch/arm/mach-nds/nds.c	2027-01-01 19:56:46.503535132 +0000
++++ b/arch/arm/mach-nds/nds.c	2027-01-01 19:56:46.508535431 +0000
 @@ -1,12 +1,48 @@
  // SPDX-License-Identifier: GPL-2.0-only
  /*
@@ -1268,7 +1268,7 @@ diff -urN a/arch/arm/mach-nds/nds.c b/arch/arm/mach-nds/nds.c
  	"nintendo,dsi",
 diff -urN a/arch/arm/mach-nds/nds.h b/arch/arm/mach-nds/nds.h
 --- a/arch/arm/mach-nds/nds.h	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/nds.h	2026-12-16 18:34:23.224369108 +0000
++++ b/arch/arm/mach-nds/nds.h	2027-01-01 19:56:46.508535431 +0000
 @@ -0,0 +1,22 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +#ifndef __MACH_NDS_H
@@ -1294,7 +1294,7 @@ diff -urN a/arch/arm/mach-nds/nds.h b/arch/arm/mach-nds/nds.h
 +#endif
 diff -urN a/arch/arm/mach-nds/nocash.c b/arch/arm/mach-nds/nocash.c
 --- a/arch/arm/mach-nds/nocash.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/nocash.c	2026-12-16 18:34:23.222369179 +0000
++++ b/arch/arm/mach-nds/nocash.c	2027-01-01 19:56:46.509535491 +0000
 @@ -0,0 +1,137 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -1435,7 +1435,7 @@ diff -urN a/arch/arm/mach-nds/nocash.c b/arch/arm/mach-nds/nocash.c
 +console_initcall(nocash_init);
 diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 --- a/arch/arm/mach-nds/osk.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/osk.c	2026-12-16 18:34:23.226369037 +0000
++++ b/arch/arm/mach-nds/osk.c	2027-01-01 19:56:46.509535491 +0000
 @@ -0,0 +1,562 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -2001,7 +2001,7 @@ diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 +}
 diff -urN a/arch/arm/mach-nds/timer.c b/arch/arm/mach-nds/timer.c
 --- a/arch/arm/mach-nds/timer.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/timer.c	2026-12-16 18:34:23.221369215 +0000
++++ b/arch/arm/mach-nds/timer.c	2027-01-01 19:56:46.509535491 +0000
 @@ -0,0 +1,158 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -2163,8 +2163,8 @@ diff -urN a/arch/arm/mach-nds/timer.c b/arch/arm/mach-nds/timer.c
 +TIMER_OF_DECLARE(nds_timer, "nintendo,nds-timer", nds_timer_of_init);
 diff -urN a/arch/arm/mach-nds/wifi.c b/arch/arm/mach-nds/wifi.c
 --- a/arch/arm/mach-nds/wifi.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/wifi.c	2026-12-16 18:34:23.228368965 +0000
-@@ -0,0 +1,580 @@
++++ b/arch/arm/mach-nds/wifi.c	2027-01-01 19:56:46.513535731 +0000
+@@ -0,0 +1,584 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Nintendo DS: WiFi through the ARM7 firmware: /dev/wifi and /dev/wifinet.
@@ -2172,7 +2172,7 @@ diff -urN a/arch/arm/mach-nds/wifi.c b/arch/arm/mach-nds/wifi.c
 + * The WiFi chip is wired only to the ARM7. Its firmware (boot/arm7) powers
 + * the radio up on the first request, scans, joins open networks, and turns
 + * 802.11 data frames into Ethernet frames and back. Messages over the IPC
-+ * FIFO (protocol v5, see boot/arm7/arm7.h, which this file mirrors):
++ * FIFO (protocol v6, see boot/arm7/arm7.h, which this file mirrors):
 + *   ARM9 -> ARM7  WIFI_BUF   0x7  [27:0] address of the shared area below
 + *                 WIFI_SCAN  0x8  scan every channel, results in the area
 + *                 WIFI_JOIN  0x9  join the network in the area's join_*
@@ -2248,7 +2248,8 @@ diff -urN a/arch/arm/mach-nds/wifi.c b/arch/arm/mach-nds/wifi.c
 +	u8 join_ssid[32];
 +	u32 rx_ring, tx_ring;
 +	u8 rx_slots, tx_slots;
-+	u8 pad[6];
++	u8 want;		/* scan for join_ssid only, a few times over */
++	u8 pad[5];
 +} __packed;
 +
 +struct nds_wifi_slot {
@@ -2388,9 +2389,13 @@ diff -urN a/arch/arm/mach-nds/wifi.c b/arch/arm/mach-nds/wifi.c
 +	}
 +}
 +
-+static int nds_wifi_do_scan(struct nds_wifi *w)
++/* want: look for the network in join_ssid, up to 4 times over (~10 s) */
++static int nds_wifi_do_scan(struct nds_wifi *w, bool want)
 +{
-+	int err = nds_wifi_ask(w, REQ_WIFI_SCAN, WIFI_EV_SCAN, 5000);
++	int err;
++
++	w->sh->want = want;
++	err = nds_wifi_ask(w, REQ_WIFI_SCAN, WIFI_EV_SCAN, want ? 16000 : 5000);
 +
 +	if (err) {
 +		nds_wifi_print(w, "scan: no answer from the ARM7 (%d)\n", err);
@@ -2411,7 +2416,7 @@ diff -urN a/arch/arm/mach-nds/wifi.c b/arch/arm/mach-nds/wifi.c
 +		nds_wifi_print(w, "scan: joined to a network; \"leave\" first\n");
 +		return -EBUSY;
 +	}
-+	err = nds_wifi_do_scan(w);
++	err = nds_wifi_do_scan(w, false);
 +	if (err)
 +		return err;
 +	n = min_t(int, w->event & 0xff, NDS_WIFI_APS);
@@ -2461,8 +2466,9 @@ diff -urN a/arch/arm/mach-nds/wifi.c b/arch/arm/mach-nds/wifi.c
 +	}
 +	if (w->joined)
 +		nds_wifi_leave(w);
-+	nds_wifi_print(w, "looking for %s...\n", name);
-+	err = nds_wifi_do_scan(w);
++	sh->join_ssid_len = len;
++	memcpy(sh->join_ssid, name, len);
++	err = nds_wifi_do_scan(w, true);
 +	if (err)
 +		return err;
 +	n = min_t(int, w->event & 0xff, NDS_WIFI_APS);
@@ -2484,8 +2490,6 @@ diff -urN a/arch/arm/mach-nds/wifi.c b/arch/arm/mach-nds/wifi.c
 +	}
 +	memcpy(sh->join_bssid, best->bssid, 6);
 +	sh->join_channel = best->channel;
-+	sh->join_ssid_len = len;
-+	memcpy(sh->join_ssid, name, len);
 +	memset(w->rx, 0, NDS_WIFI_RX * sizeof(*w->rx));
 +	memset(w->tx, 0, NDS_WIFI_TX * sizeof(*w->tx));
 +	nds_slot_sync(w->rx, NDS_WIFI_RX * sizeof(*w->rx));

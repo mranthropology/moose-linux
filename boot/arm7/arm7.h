@@ -47,11 +47,17 @@
  *                 4 RING  a slot changed hands (an RX slot filled, a TX
  *                         slot freed). Only a hint: it's dropped if the
  *                         FIFO is full, so the ARM9 also checks on a timer.
+ *
+ * Looking for one network (v6)
+ *   WIFI_SCAN with "want" set in the shared area: only networks named
+ *   join_ssid are recorded, and the channels are gone through again, up to
+ *   NDS_WIFI_PASSES times, until there is one. A WIFI_SCAN during a scan
+ *   starts it over: one SCAN event answers both.
  */
 #ifndef NDS_ARM7_PROTO_H
 #define NDS_ARM7_PROTO_H
 
-#define NDS_ARM7_PROTO_VERSION	5
+#define NDS_ARM7_PROTO_VERSION	6
 
 #define NDS_MSG_TYPE(w)		((w) >> 28)
 #define NDS_MSG(t)		((unsigned int)(t) << 28)
@@ -92,6 +98,7 @@
 /* The WiFi shared area, in main RAM: the ARM7 writes, the ARM9 reads after
  * the SCAN event. Same layout as in mach-nds/wifi.c. */
 #define NDS_WIFI_APS		16
+#define NDS_WIFI_PASSES		4	/* ~10 s at most, with 13 channels */
 
 struct nds_wifi_ap {
 	unsigned char bssid[6];
@@ -115,7 +122,8 @@ struct nds_wifi_shared {
 	unsigned char join_ssid[32];
 	unsigned int rx_ring, tx_ring;	/* main-RAM addresses, 32-aligned */
 	unsigned char rx_slots, tx_slots;
-	unsigned char pad[6];
+	unsigned char want;		/* v6: scan for join_ssid only */
+	unsigned char pad[5];
 } __attribute__((packed));
 
 /*

@@ -8,6 +8,10 @@
  * and set up its receive ring; then a scan listens on each channel for
  * about 200 ms and records the beacons it hears. Results go straight into
  * the ARM9's shared area (struct nds_wifi_shared in arm7.h), in main RAM.
+ * It holds 16 networks: the strongest, where there are more. A join looks
+ * for one name, which mustn't be lost among the neighbours' or to a beacon
+ * missed: only that name is recorded, and the channels are gone through
+ * again until it's heard.
  * Nothing blocks for long: the scan is stepped once a frame from the main
  * loop, and the receive ring is drained while the main loop waits for
  * vblank, so touch and buttons keep working.
@@ -115,11 +119,13 @@ static struct nds_wifi_shared *sh;	/* the ARM9's area, 0 until told */
 static int state;			/* 0 off, 1 up, -1 failed */
 static int error;
 static uint32_t rf9_save;		/* type 2: RF register 9 */
-static int scanning, scan_ch, scan_frames;
+static int scanning, scan_ch, scan_frames, scan_pass;
 
 static void delay(uint32_t n)	/* ~4 cycles a count, 33.5 MHz */
 {
+#ifndef WIFI_TEST		/* wifitest.c: on the build machine */
 	asm volatile("1: subs %0, %0, #1\n\tbhi 1b" : "+r"(n) :: "cc");
+#endif
 }
 #define MS(n)		((n) * 8378)
 
@@ -367,10 +373,16 @@ static uint16_t rx16(uint32_t a)
 
 static uint8_t frame[320];
 
+/* ssid as it's recorded: unprintable bytes are '?' */
+static int ssid_char(int c)
+{
+	return c < 0x20 || c > 0x7e ? '?' : c;
+}
+
 static void note_network(int len, int rssi)
 {
 	struct nds_wifi_ap *ap;
-	int i, n, pos, ch = scan_ch, ssid = -1, ssid_len = 0;
+	int i, n, weakest, pos, ch = scan_ch, ssid = -1, ssid_len = 0;
 
 	if (len < 36 || (frame[0] & 0xfc) != 0x80)	/* beacons only */
 		return;
@@ -388,6 +400,13 @@ static void note_network(int len, int rssi)
 	}
 	if (ch != scan_ch)	/* heard through from a neighbouring channel */
 		return;
+	if (sh->want) {
+		if (ssid < 0 || ssid_len != sh->join_ssid_len)
+			return;
+		for (i = 0; i < ssid_len; i++)
+			if (ssid_char(frame[ssid + i]) != sh->join_ssid[i])
+				return;
+	}
 	n = sh->naps;
 	for (i = 0; i < n; i++) {
 		ap = &sh->ap[i];
@@ -399,8 +418,15 @@ static void note_network(int len, int rssi)
 			return;
 		}
 	}
-	if (n >= NDS_WIFI_APS)
-		return;
+	if (n >= NDS_WIFI_APS) {	/* full: in place of the weakest */
+		weakest = 0;
+		for (i = 1; i < n; i++)
+			if (sh->ap[i].rssi < sh->ap[weakest].rssi)
+				weakest = i;
+		if (rssi <= sh->ap[weakest].rssi)
+			return;
+		n = weakest;
+	}
 	ap = &sh->ap[n];
 	for (i = 0; i < 6; i++)
 		ap->bssid[i] = frame[16 + i];
@@ -408,12 +434,10 @@ static void note_network(int len, int rssi)
 	ap->rssi = rssi;
 	ap->caps = frame[34] | frame[35] << 8;
 	ap->ssid_len = ssid < 0 ? 0 : ssid_len;
-	for (i = 0; i < ap->ssid_len; i++) {
-		uint8_t c = frame[ssid + i];
-
-		ap->ssid[i] = c < 0x20 || c > 0x7e ? '?' : c;
-	}
-	sh->naps = n + 1;
+	for (i = 0; i < ap->ssid_len; i++)
+		ap->ssid[i] = ssid_char(frame[ssid + i]);
+	if (n == sh->naps)
+		sh->naps = n + 1;
 }
 
 /*
@@ -726,12 +750,17 @@ static int channel_ok(int ch)
 
 static void scan_next(void)
 {
-	while (++scan_ch <= 13 && !channel_ok(scan_ch))
-		;
-	if (scan_ch > 13) {
-		scanning = 0;
-		ev(NDS_WIFI_EV_SCAN, sh->naps);
-		return;
+	for (;;) {
+		while (++scan_ch <= 13 && !channel_ok(scan_ch))
+			;
+		if (scan_ch <= 13)
+			break;
+		if (!sh->want || sh->naps || ++scan_pass >= NDS_WIFI_PASSES) {
+			scanning = 0;
+			ev(NDS_WIFI_EV_SCAN, sh->naps);
+			return;
+		}
+		scan_ch = 0;		/* not heard yet: once more */
 	}
 	set_channel(scan_ch);
 	scan_frames = 0;
@@ -795,7 +824,7 @@ void wifi_request(uint32_t w)
 		sh = main_ram(addr, sizeof(*sh));
 		break;
 	case NDS_REQ_WIFI_SCAN:
-		if (!sh || scanning || join != J_IDLE || radio_on()) {
+		if (!sh || join != J_IDLE || radio_on()) {
 			if (sh)
 				sh->naps = 0;
 			ev(NDS_WIFI_EV_SCAN, 0);
@@ -804,6 +833,7 @@ void wifi_request(uint32_t w)
 		sh->naps = 0;
 		scanning = 1;
 		scan_ch = 0;
+		scan_pass = 0;
 		scan_next();
 		break;
 	case NDS_REQ_WIFI_JOIN:

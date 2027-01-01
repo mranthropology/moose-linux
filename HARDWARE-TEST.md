@@ -70,7 +70,7 @@ Type `desk` and press `RET`.
     - Touch and the buttons should keep working while it scans.
     - If it says `didn't start (error N)`, or `no answer from the ARM7`, or the list is empty, note which. Run `dmesg | tail`, take a photo, and try `wifi scan` a second time.
 11. **Joining your network and ping** (ARM7 firmware v5: `protocol v5` in dmesg). First copy the new `net` program to the card: on the computer, copy `out/sd/moose/opt/bin/net` into the card's `moose/opt/bin` folder (the folder Moose made for `/opt`). It lives on the card, not in the ROM, so it only uses RAM while it runs.
-    - `wifi join NAME` (your network's name exactly as `wifi scan` shows it; spaces are fine). It scans, then should say `NAME: joined, channel N, access point ...`. The name is saved in `moose/wifi.conf`, so next time plain `wifi join` is enough.
+    - `wifi join NAME` (your network's name exactly as `wifi scan` shows it; spaces are fine). It looks for up to 10 seconds, going through the channels again if it has to, then should say `NAME: joined, channel N, access point ...`. The name is saved in `moose/wifi.conf`, so next time plain `wifi join` is enough.
     - `wifi` should now also show `joined: NAME`.
     - `net up`: "asking for an address (DHCP)..." then `address 192.168..., gateway ..., dns ...` within a few seconds.
     - `net ping 192.168.1.1` (your gateway's address from `net up`), then `net ping example.com` (needs DNS). Each line should say `reply in N ms`.
@@ -129,6 +129,9 @@ Type `desk` and press `RET`.
     - Tap a card, then where it goes. Tap one twice: it goes to its foundation if it can.
     - Play with the D-pad, A and B alone; then Y (undo), X (to the foundation), L or R (turn a card).
     - Tap **HOME**, then **TASK**: the table should come back as it was. **CLOSE** it and open it again, and after a power-off too: the same game goes on.
+20. **Joining with many networks about** (new build: `protocol v6` in dmesg; the card programs don't change). Confirmed working on a DS Lite, 2027-01-01.
+    - `wifi leave`, then `wifi join`, ten times over. Count how many join the first time. Before this build it often said "no network named ... in range" although `wifi scan` showed it.
+    - `wifi join` with a name that isn't there: it should give up after about 10 seconds.
 
 ## What to report
 

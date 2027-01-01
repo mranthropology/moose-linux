@@ -32,6 +32,8 @@ cpp -nostdinc -undef -P -x assembler-with-cpp -DROMFS_SIZE=$ROMFS_SIZE /kernel/d
   | $O/scripts/dtc/dtc -q -I dts -O dtb -o /out/nds-ds.dtb -
 B=/tmp/boot; mkdir -p $B
 ${CROSS}gcc -mcpu=arm946e-s -nostdlib -Wl,-Ttext=0x02000000 -DDTB_ADDR=0x02240000 -DKERNEL_ADDR=0x02008000 -DROMFS_ADDR=0x02280000 -o $B/stub9.elf /boot/stub9.S
+# its WiFi scan, on this machine, with made-up networks
+gcc -O1 -w -DWIFI_TEST -o /tmp/wifitest /boot/arm7/wifitest.c && /tmp/wifitest
 # ARM7 companion firmware (boot/arm7): freestanding, ARMv4T only, no libgcc
 ${CROSS}gcc -mcpu=arm7tdmi -marm -O2 -Wall -Werror -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -nostdlib \
   -fno-asynchronous-unwind-tables -Wl,--no-warn-rwx-segments,--build-id=none -T /boot/arm7/arm7.ld -o $B/stub7.elf /boot/arm7/start.S /boot/arm7/main.c /boot/arm7/wifi.c

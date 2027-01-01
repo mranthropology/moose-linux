@@ -384,3 +384,23 @@ Boot test: 60 checks and the 8 new ones, all passing. 972 KB free at boot, as be
 **On hardware:** it works on the test DS Lite (step 19 of `HARDWARE-TEST.md`).
 
 Merged with https and the memory fix: 61 checks and the 8 for the cards pass, and `tls-test.sh` too. 972 KB free at boot. The merged build has not been on a DS yet.
+
+**On the test DS Lite**, the merged build: `nets noise` timed 256 answers in 1623 ms, 3409 to 63084 us apart, the commonest low byte 4 times, so about 6 bits each (2 are needed).
+
+## 2027-01-01: wifi join finds the network the first time
+
+On the test DS Lite, `wifi join` often said "no network named ... in range" of a strong network that `wifi scan` had just listed. Two faults in the ARM7's scan:
+- **The list was full.** It holds 16 networks, and any heard after that were dropped. Channels are gone through in order, so with enough neighbours on the lower ones, a network on channel 9 had no room. The scan that showed it listed exactly 16.
+- **One short listen.** Each channel gets 200 ms, once: one or two beacons. Missing them was the end of it.
+
+**Now** (ARM7 protocol v6):
+- **`wifi join`** tells the ARM7 the name. Only networks with that name are recorded, and the channels are gone through up to four times, about 10 seconds, until there is one. Where the first pass finds it, it takes no longer than before.
+- **`wifi scan`** keeps the 16 strongest.
+- **A scan asked for during another** starts it over. It used to be answered with "no networks".
+- `wifi` says "looking for NAME..." while it looks, not afterwards.
+
+Which of the two it was each time isn't known. `boot/arm7/wifitest.c` checks both, with made-up networks, on the build computer: the emulator has no radio. With any one part of the fix taken out, it fails. `build-boot.sh` runs it on every build.
+
+Boot test: 61 checks and the 8 for the cards, all passing. 972 KB free at boot.
+
+**On hardware:** it works on the test DS Lite (step 20 of `HARDWARE-TEST.md`).

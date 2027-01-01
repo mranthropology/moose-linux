@@ -155,7 +155,9 @@ if [ $booted = 0 ]; then
   for xy in 56,108 152,108 96,132 152,108 96,180 144,132 168,108 152,108 136,156 96,180 152,156 168,108 168,108 64,132 72,108 236,132; do	# wifi join moose RET
     tap ${xy%,*} ${xy#*,}; sleep 0.3
   done
-  sleep 6
+  for i in $(seq 1 30); do		# it looks four times over: ~10 s
+    sleep 1; screen net; grep -q "join: " $T/net.txt && break
+  done
   for xy in 136,156 72,108 104,108 96,180 136,108 184,108 236,132; do	# net up RET
     tap ${xy%,*} ${xy#*,}; sleep 0.3
   done
@@ -245,7 +247,7 @@ fi
 grep -vE '^(ALSA lib|Failed to Initialize|Microphone init|DeSmuME [0-9]|/usr/games)' $T/emu.log > $T/kernel.log
 grep -q 'Linux version 7' $T/kernel.log; check debug-log $? "$(grep -c . $T/kernel.log) lines in kernel.log"
 ! grep -qE 'Kernel panic|Oops|Unable to handle|BUG:' $T/kernel.log; check no-panic-log $? ""
-grep -q 'ARM7 firmware up, protocol v5' $T/kernel.log; check arm7-link $? "$(grep -o 'protocol v[0-9]*' $T/kernel.log | head -1)"
+grep -q 'ARM7 firmware up, protocol v6' $T/kernel.log; check arm7-link $? "$(grep -o 'protocol v[0-9]*' $T/kernel.log | head -1)"
 pens=$(sed -n 's/.*pen down at \([0-9]*\),\([0-9]*\).*/\1 \2/p' $T/kernel.log | head -2 | tr '\n' ' ')
 echo "$pens" | awk '{ok = NF == 4 && ($1-100)^2 <= 4 && ($2-50)^2 <= 4 && ($3-200)^2 <= 4 && ($4-60)^2 <= 4; exit !ok}'
 check touch $? "taps at 100,50 and 200,60 read as: ${pens:-none}"

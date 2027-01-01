@@ -70,6 +70,9 @@ int main(int argc, char **argv)
 		}
 		strcpy(line, "join ");
 		strcat(line, name);
+		say(1, "looking for ");		/* it can take 10 seconds */
+		say(1, name);
+		say(1, "...\n");
 	} else if (!strcmp(cmd, "scan") || !strcmp(cmd, "status") ||
 		   !strcmp(cmd, "leave")) {
 		strcpy(line, cmd);
