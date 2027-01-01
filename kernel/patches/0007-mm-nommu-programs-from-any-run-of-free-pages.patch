@@ -14,6 +14,8 @@ FreeRun in /proc/meminfo.
 Also keep the out-of-memory killer out of this allocation: do_mmap() holds
 nommu_region_sem, which the killer's victim needs in order to exit, so
 waiting for it could deadlock. The caller gets ENOMEM instead.
+The same goes for the small records do_mmap() makes of each mapping (the
+region, the vma, its place in the tree), one of them under that lock too.
 
 The approach, and the deadlock, are from Nugget Linux's kernel patch for
 the Mac Plus (github.com/ActionRetro/nugget-linux, GPL-2.0, branch nugdesk:
@@ -22,7 +24,7 @@ its Lisa parts.
 
 diff -urN a/fs/drop_caches.c b/fs/drop_caches.c
 --- a/fs/drop_caches.c	2026-12-14 10:18:42.000000000 +0000
-+++ b/fs/drop_caches.c	2027-01-01 17:17:28.587761629 +0000
++++ b/fs/drop_caches.c	2027-01-01 17:17:28.599761579 +0000
 @@ -48,6 +48,14 @@
  	iput(toput_inode);
  }
@@ -54,7 +56,7 @@ diff -urN a/fs/drop_caches.c b/fs/drop_caches.c
  			count_vm_event(DROP_SLAB);
 diff -urN a/fs/proc/meminfo.c b/fs/proc/meminfo.c
 --- a/fs/proc/meminfo.c	2026-12-14 10:18:42.000000000 +0000
-+++ b/fs/proc/meminfo.c	2027-01-01 17:17:28.587761629 +0000
++++ b/fs/proc/meminfo.c	2027-01-01 17:17:28.599761579 +0000
 @@ -84,6 +84,8 @@
  #ifndef CONFIG_MMU
  	show_val_kb(m, "MmapCopy:       ",
@@ -66,7 +68,7 @@ diff -urN a/fs/proc/meminfo.c b/fs/proc/meminfo.c
  	show_val_kb(m, "SwapTotal:      ", i.totalswap);
 diff -urN a/include/linux/gfp.h b/include/linux/gfp.h
 --- a/include/linux/gfp.h	2026-12-14 10:18:42.000000000 +0000
-+++ b/include/linux/gfp.h	2027-01-01 17:17:28.584761641 +0000
++++ b/include/linux/gfp.h	2027-01-01 17:17:28.598761583 +0000
 @@ -327,6 +327,11 @@
  void *alloc_pages_exact_noprof(size_t size, gfp_t gfp_mask) __alloc_size(1);
  #define alloc_pages_exact(...)			alloc_hooks(alloc_pages_exact_noprof(__VA_ARGS__))
@@ -81,7 +83,7 @@ diff -urN a/include/linux/gfp.h b/include/linux/gfp.h
  __meminit void *alloc_pages_exact_nid_noprof(int nid, size_t size, gfp_t gfp_mask) __alloc_size(2);
 diff -urN a/include/linux/mm.h b/include/linux/mm.h
 --- a/include/linux/mm.h	2026-12-14 10:18:42.000000000 +0000
-+++ b/include/linux/mm.h	2027-01-01 17:17:28.586761633 +0000
++++ b/include/linux/mm.h	2027-01-01 17:17:28.598761583 +0000
 @@ -5192,6 +5192,7 @@
  bool process_shares_mm(const struct task_struct *p, const struct mm_struct *mm);
  
@@ -92,7 +94,7 @@ diff -urN a/include/linux/mm.h b/include/linux/mm.h
  #define randomize_va_space 0
 diff -urN a/mm/nommu.c b/mm/nommu.c
 --- a/mm/nommu.c	2026-12-14 10:18:42.000000000 +0000
-+++ b/mm/nommu.c	2027-01-01 17:17:28.587761629 +0000
++++ b/mm/nommu.c	2027-01-01 18:54:09.613665509 +0000
 @@ -956,7 +956,24 @@
  	if (sysctl_nr_trim_pages && total - point >= sysctl_nr_trim_pages)
  		total = point;
@@ -119,9 +121,30 @@ diff -urN a/mm/nommu.c b/mm/nommu.c
  	if (!base)
  		goto enomem;
  
+@@ -1049,7 +1066,8 @@
+ 
+ 
+ 	/* we're going to need to record the mapping */
+-	region = kmem_cache_zalloc(vm_region_jar, GFP_KERNEL);
++	region = kmem_cache_zalloc(vm_region_jar,
++				   GFP_KERNEL | __GFP_NORETRY | __GFP_NOWARN);
+ 	if (!region)
+ 		goto error_getting_region;
+ 
+@@ -1198,7 +1216,9 @@
+ share:
+ 	BUG_ON(!vma->vm_region);
+ 	vma_iter_config(&vmi, vma->vm_start, vma->vm_end);
+-	if (vma_iter_prealloc(&vmi, vma))
++	/* vma_iter_prealloc(), without the killer: see do_mmap_private() */
++	if (mas_preallocate(&vmi.mas, vma,
++			    GFP_KERNEL | __GFP_NORETRY | __GFP_NOWARN))
+ 		goto error_vma_iter_prealloc;
+ 
+ 	add_nommu_region(region);
 diff -urN a/mm/page_alloc.c b/mm/page_alloc.c
 --- a/mm/page_alloc.c	2026-12-14 10:18:42.000000000 +0000
-+++ b/mm/page_alloc.c	2027-01-01 17:17:28.587761629 +0000
++++ b/mm/page_alloc.c	2027-01-01 17:17:28.599761579 +0000
 @@ -3197,6 +3197,115 @@
  	return 1UL << order;
  }
@@ -238,3 +261,20 @@ diff -urN a/mm/page_alloc.c b/mm/page_alloc.c
  /**
   * __putback_isolated_page - Return a now-isolated page back where we got it
   * @page: Page that was isolated
+diff -urN a/mm/vma_init.c b/mm/vma_init.c
+--- a/mm/vma_init.c	2026-12-14 10:18:42.000000000 +0000
++++ b/mm/vma_init.c	2027-01-01 18:54:09.614674972 +0000
+@@ -32,8 +32,12 @@
+ struct vm_area_struct *vm_area_alloc(struct mm_struct *mm)
+ {
+ 	struct vm_area_struct *vma;
++	gfp_t gfp = GFP_KERNEL;
+ 
+-	vma = kmem_cache_alloc(vm_area_cachep, GFP_KERNEL);
++	/* without an MMU, mmap() fails rather than have a program killed */
++	if (!IS_ENABLED(CONFIG_MMU))
++		gfp |= __GFP_NORETRY | __GFP_NOWARN;
++	vma = kmem_cache_alloc(vm_area_cachep, gfp);
+ 	if (!vma)
+ 		return NULL;
+ 
