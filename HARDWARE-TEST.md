@@ -111,10 +111,10 @@ Type `desk` and press `RET`.
     - **TASK** goes back to the front task; in a task, it switches to the next one. **CLOSE** on the home screen only explains itself.
     - Close the last task: desk goes home by itself. Worm pauses when you go home.
     - Report how the colors look on the real LCD, and whether any icon is hard to read.
-17. **Starting apps with memory in pieces** (new build; the card programs don't change). The home screen's memory line now ends with "largest N": the biggest single piece of free memory, in KB.
+17. **Starting apps with memory in pieces** (confirmed on a DS Lite with v0.3.1). The home screen's memory line now ends with "largest N": the biggest single piece of free memory, in KB.
     - Open and close Web, Edit and Files many times, in any order, with a terminal or two open. Each should open every time. Web needs a piece of about 92 KB.
     - If one says it's out of memory, report the memory line from the home screen.
-    - Join WiFi and load a few pages too: the kernel now keeps less memory back for itself (64 KB, was 162), and the emulator can't test the radio with that.
+    - Join WiFi and load a few pages too: the kernel now keeps less memory back for itself (64 KB, was 162), and the emulator can't test the radio.
 - Two apps can run at once (their pictures live in spare video memory); desk asks you to close one before a third.
 - The buttons type into the front terminal: the D-pad and A through the green highlight on desk's keyboard, Start Enter, B Backspace, Select Tab, X space, Y `/`. L and R latch Shift and Ctrl. Apps in front (worm, setup) still get the D-pad and A directly.
 

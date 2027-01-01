@@ -318,3 +318,7 @@ Adapted from Nugget Linux's work on the same problem on the Mac Plus (its `nugde
 200 rounds of taking and freeing 76 KB lost no memory. A 2 MB request is refused cleanly, and taking all of memory killed nothing.
 
 Boot test: 60 checks, all passing (new: `frag-start`, `frag-blocks`). 972 KB free at boot. Not yet on hardware: step 17 of `HARDWARE-TEST.md`, which includes WiFi with the smaller reserve.
+
+## 2027-01-01: Memory fixes confirmed on hardware
+
+The test DS Lite, v0.3.1 (build 45af67b): apps open every time, and WiFi still works with the kernel's reserve at 64 KB.
