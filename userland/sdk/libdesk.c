@@ -13,6 +13,7 @@
 
 static unsigned char out[2048];
 static int used;
+static int screen_h = DK_H;		/* of the screen being drawn on */
 static unsigned char in[8 * sizeof(struct dk_event)];
 static int have;
 static unsigned int seed;
@@ -53,7 +54,7 @@ static int clip(int *x, int *y, int *w, int *h)
 	if (*x < 0) { *w += *x; *x = 0; }
 	if (*y < 0) { *h += *y; *y = 0; }
 	if (*x + *w > DK_W) *w = DK_W - *x;
-	if (*y + *h > DK_H) *h = DK_H - *y;
+	if (*y + *h > screen_h) *h = screen_h - *y;
 	return *w > 0 && *h > 0;
 }
 
@@ -72,7 +73,7 @@ void dk_fill(int x, int y, int w, int h, int c)
 	p[9] = c;
 }
 
-void dk_text(int x, int y, const char *s, int fg, int bg)
+static void text(int op, int cw, int x, int y, const char *s, int fg, int bg)
 {
 	int n = dk_len(s);
 	unsigned char *p;
@@ -81,7 +82,7 @@ void dk_text(int x, int y, const char *s, int fg, int bg)
 		int k = n > 64 ? 64 : n, i;
 
 		p = room(8 + k);
-		p[0] = DK_OP_TEXT;
+		p[0] = op;
 		put16(p + 1, x);
 		put16(p + 3, y);
 		p[5] = fg;
@@ -91,8 +92,18 @@ void dk_text(int x, int y, const char *s, int fg, int bg)
 			p[8 + i] = s[i];
 		s += k;
 		n -= k;
-		x += 4 * k;
+		x += cw * k;
 	}
+}
+
+void dk_text(int x, int y, const char *s, int fg, int bg)
+{
+	text(DK_OP_TEXT, 4, x, y, s, fg, bg);
+}
+
+void dk_text2(int x, int y, const char *s, int fg, int bg)
+{
+	text(DK_OP_TEXT2, 8, x, y, s, fg, bg);
 }
 
 void dk_blit(int x, int y, int w, int h, const unsigned char *px)
@@ -132,6 +143,15 @@ void dk_input(int mode)
 
 	p[0] = DK_OP_INPUT;
 	p[1] = mode;
+}
+
+void dk_screen(int screen)
+{
+	unsigned char *p = room(2);
+
+	p[0] = DK_OP_SCREEN;
+	p[1] = screen;
+	screen_h = screen == DK_LOWER ? DK_LOWER_H : DK_H;
 }
 
 int dk_wait(struct dk_event *e, int ms)

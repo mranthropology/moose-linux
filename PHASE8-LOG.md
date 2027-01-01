@@ -322,3 +322,29 @@ Boot test: 60 checks, all passing (new: `frag-start`, `frag-blocks`). 972 KB fre
 ## 2027-01-01: Memory fixes confirmed on hardware
 
 The test DS Lite, v0.3.1 (build 45af67b): apps open every time, and WiFi still works with the kernel's reserve at 64 KB.
+
+## 2027-01-01: Apps can draw on the touch screen; Solitaire
+
+Until now an app's picture was on the top screen only, and the bottom gave it a blank touch pad, so nothing it drew could be touched.
+
+**desk and the library** (`userland/sdk/desk.h`):
+- **`dk_input(DK_BOTTOM)`:** the app gets the bottom screen down to the button strip, 256x168, without desk's tabs or keyboard. Touch events carry the position in that picture, and every button goes to the app.
+- **`dk_screen(DK_LOWER)`:** the drawing after it goes there, in the same 256 colors as on top.
+- **No copy is kept:** one would take 42 KB. The app draws it all again on `DK_EV_SHOW`, and desk drops what it draws there while it isn't in front.
+- **`dk_text2()`:** 8x12 text, on either screen.
+- `desk -s` gains `drag X0 Y0 X1 Y1`.
+
+**An old bug in desk, fixed:** when a read ended inside a picture command's first 9 bytes, desk kept the commands it had already done in its buffer. They were done again, and once the buffer was full the app was cut off. No app had sent enough pictures in a row to meet it.
+
+**Solitaire** (`userland/cards/cards.c`, `/opt/bin/cards`): Klondike, one card turned at a time. The rules follow Nugget Linux's Solitaire; the layout, drawing and controls are new.
+- 18 KB of code, 9 KB of data and stack. It's on the card, so it uses no RAM until it's opened.
+- It keeps no picture either. Any part of the table is made from the cards, 1 KB at a time, and sent finished, so a dragged card doesn't flicker over the others.
+- The game is saved as text in `/home/cards.sav`.
+
+**Tests**, which `test-boot.sh` runs beside the boot test:
+- `emu/cardstest.sh`: an almost won game played to the end in the emulator, with taps and drags from a script. 8 checks.
+- `userland/tests/cardstest.c`: the same program built for the build machine, playing 100 made-up games. After each step it checks that no card is lost and that what's on the screen is what drawing it all afresh gives; then it undoes the game back to the deal.
+
+Boot test: 60 checks and the 8 new ones, all passing. 972 KB free at boot, as before.
+
+**On hardware:** it works on the test DS Lite (step 18 of `HARDWARE-TEST.md`).

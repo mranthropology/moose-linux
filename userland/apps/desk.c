@@ -27,14 +27,15 @@
  *          y 24-47 notes and the clock; y 48-167 the keyboard, laid out as
  *          the kernel's; Shift and Ctrl latch for the next key. The D-pad
  *          moves a highlight over the keys and A types the highlighted one;
- *          Start is RET. An app can ask for a touch pad here instead.
+ *          Start is RET. An app can ask for a touch pad here instead, or
+ *          for all of it (y 0-167, no tabs) to draw on itself.
  *   both   y 168-191 the button strip: HOME (on the home view: the next
  *          category), TASK (home: back to the front task; task view: the
  *          next task), CLOSE (the front task), OFF (tap twice: ends the
  *          tasks, then init powers the DS off).
  *
- * desk -s FILE runs a script of input (tap, press, type, enter, wait, log,
- * state, quit) for tests, like NugDesk's NUGDESK_SCRIPT. Started as
+ * desk -s FILE runs a script of input (tap, drag, press, type, enter, wait,
+ * log, state, quit) for tests, like NugDesk's NUGDESK_SCRIPT. Started as
  * desktest, it runs /etc/desk.test. Started as padtest, it presses buttons
  * through the keypad's input device, as the hardware would (boot test).
  * Buttons: A Enter, B Backspace, Select Tab, Start Esc, D-pad arrows,
@@ -123,7 +124,8 @@ struct task {
 		struct {		/* app */
 			int ev;		/* events pipe to the app */
 			int slot;	/* picture at x 256, y slot * H */
-			int input;	/* DK_KEYBOARD or DK_PAD */
+			int input;	/* DK_KEYBOARD, DK_PAD ... */
+			int lower;	/* drawing goes to the bottom screen */
 			unsigned int kill_at;	/* ms: SIGKILL if still running */
 			int have;
 			unsigned char buf[16 + DK_BLIT_MAX];
@@ -135,6 +137,16 @@ static struct task tasks[MAX_TASKS];
 static int front = -1;			/* index into tasks, or -1 */
 static int home;			/* the home view: the top shows status */
 #define ON_TOP(t)	(!home && (t) == &tasks[front])
+#define STRIP_Y		168		/* the button strip; above it, the view */
+static int pad_shown = -1;		/* what's above the strip: DK_KEYBOARD,
+					 * DK_PAD or DK_BOTTOM; -1: to be drawn */
+
+/* the front app draws the bottom screen itself, down to the strip */
+static int app_has_bottom(void)
+{
+	return !home && front >= 0 && tasks[front].kind == T_APP &&
+	       tasks[front].input == DK_BOTTOM;
+}
 static int term_count;
 
 /* ---- drawing: top screen (8 bpp, 512-byte rows) ---- */
@@ -271,6 +283,8 @@ static void draw_key(const struct key *k)
 	unsigned short c = B_KEY;
 	const char *label = shift && k->kind == K_CHAR ? k->hi : k->lo;
 
+	if (app_has_bottom())
+		return;
 	if (k == held)
 		c = B_DOWN;
 	else if (sel_shown && k == sel)
@@ -526,26 +540,63 @@ static int clip(int *x, int *y, int *w, int *h)
 	return *w > 0 && *h > 0;
 }
 
+/*
+ * The bottom screen, for the app in front that has it: desk keeps no copy
+ * (42 KB), so an app that isn't in front draws nothing there, and draws it
+ * all again on DK_EV_SHOW.
+ */
+static unsigned short pal555[256];	/* the top screen's palette, for here */
+
+static int lower_ok(struct task *t)
+{
+	return app_has_bottom() && t == &tasks[front];
+}
+
+static int clip_lower(int *x, int *y, int *w, int *h)
+{
+	if (!clip(x, y, w, h) || *y >= STRIP_Y)
+		return 0;
+	if (*y + *h > STRIP_Y)
+		*h = STRIP_Y - *y;
+	return 1;
+}
+
+static void app_px(struct task *t, int x, int y, int c)
+{
+	if (!t->lower)
+		put_px(APP_OFF(t, x, y), c);
+	else if (y < STRIP_Y)
+		bot[y * W + x] = pal555[c];
+}
+
 static void app_fill(struct task *t, int x, int y, int w, int h, int c)
 {
+	if (t->lower) {
+		if (lower_ok(t) && clip_lower(&x, &y, &w, &h))
+			bot_fill(x, y, w, h, pal555[c]);
+		return;
+	}
 	if (!clip(&x, &y, &w, &h))
 		return;
 	for (; h > 0; h--, y++)
 		row_fill(APP_OFF(t, x, y), w, c);
 }
 
+/* sh 0: the font's size, 4x6; 1: twice that */
 static void app_text(struct task *t, int x, int y, int fg, int bg,
-		     const unsigned char *s, int n)
+		     const unsigned char *s, int n, int sh)
 {
 	int r, i;
 
-	for (; n > 0 && x + 4 <= W; n--, s++, x += 4) {
+	if (t->lower && !lower_ok(t))
+		return;
+	for (; n > 0 && x + (4 << sh) <= W; n--, s++, x += 4 << sh) {
 		const unsigned char *g = font4x6 + *s * 6;
 
-		for (r = 0; r < 6 && y + r < H; r++)
-			for (i = 0; i < 4; i++)
-				put_px(APP_OFF(t, x + i, y + r),
-				       g[r] & (0x80 >> i) ? fg : bg);
+		for (r = 0; r < 6 << sh && y + r < H; r++)
+			for (i = 0; i < 4 << sh; i++)
+				app_px(t, x + i, y + r,
+				       g[r >> sh] & (0x80 >> (i >> sh)) ? fg : bg);
 	}
 }
 
@@ -554,6 +605,20 @@ static void app_blit(struct task *t, int x, int y, int w, int h,
 {
 	int r, i;
 
+	if (t->lower) {
+		int cw = w, ch = h;
+
+		if (!lower_ok(t) || !clip_lower(&x, &y, &cw, &ch))
+			return;
+		for (r = 0; r < ch; r++) {
+			volatile unsigned short *p = bot + (y + r) * W + x;
+			const unsigned char *q = px + r * w;
+
+			for (i = 0; i < cw; i++)
+				*p++ = pal555[*q++];
+		}
+		return;
+	}
 	for (r = 0; r < h && y + r < H; r++)
 		for (i = 0; i < w; i++)
 			if (x + i < W)
@@ -592,12 +657,16 @@ static int app_commands(struct task *t)
 			break;
 		switch (p[0]) {
 		case DK_OP_FILL:  need = 10; break;
-		case DK_OP_TEXT:  need = left < 8 ? 8 : 8 + p[7]; break;
+		case DK_OP_TEXT:
+		case DK_OP_TEXT2: need = left < 8 ? 8 : 8 + p[7]; break;
 		case DK_OP_TITLE: need = 2 + p[1]; break;
-		case DK_OP_INPUT: need = 2; break;
+		case DK_OP_INPUT:
+		case DK_OP_SCREEN: need = 2; break;
 		case DK_OP_BLIT:
-			if (left < 9)
-				return 1;
+			if (left < 9) {		/* wait for its size */
+				need = 9;
+				break;
+			}
 			if (u16(p + 5) * u16(p + 7) > DK_BLIT_MAX)
 				return 0;
 			need = 9 + u16(p + 5) * u16(p + 7);
@@ -612,7 +681,9 @@ static int app_commands(struct task *t)
 			app_fill(t, u16(p + 1), u16(p + 3), u16(p + 5), u16(p + 7), p[9]);
 			break;
 		case DK_OP_TEXT:
-			app_text(t, u16(p + 1), u16(p + 3), p[5], p[6], p + 8, p[7]);
+		case DK_OP_TEXT2:
+			app_text(t, u16(p + 1), u16(p + 3), p[5], p[6], p + 8, p[7],
+				 p[0] == DK_OP_TEXT2);
 			break;
 		case DK_OP_BLIT:
 			app_blit(t, u16(p + 1), u16(p + 3), u16(p + 5), u16(p + 7), p + 9);
@@ -626,10 +697,15 @@ static int app_commands(struct task *t)
 			break;
 		}
 		case DK_OP_INPUT:
-			t->input = p[1] == DK_PAD || p[1] == DK_TYPING ?
-				   p[1] : DK_KEYBOARD;
-			if (t == &tasks[front])
+			t->input = p[1] <= DK_BOTTOM ? p[1] : DK_KEYBOARD;
+			if (t == &tasks[front]) {
+				if (pad_shown == DK_BOTTOM && p[1] != DK_BOTTOM)
+					draw_tabs();
 				draw_input();
+			}
+			break;
+		case DK_OP_SCREEN:
+			t->lower = p[1] == DK_LOWER;
 			break;
 		}
 		at += need;
@@ -949,7 +1025,6 @@ static void reap(void)
 #define GRID_Y		20
 #define CELL_W		64
 #define CELL_H		48
-#define STRIP_Y		168
 #define STRIP_W		64
 
 enum { I_APP, I_TERM, I_EXIT };
@@ -971,6 +1046,7 @@ static const struct icon icons[] = {
 	{ "Setup", "/bin/setup", I_APP, 3, pic_setup },
 	{ "Worm", "/bin/worm", I_APP, 4, pic_worm },
 	{ "Exit", NULL, I_EXIT, 3, pic_exit },	/* leave desk for the console */
+	{ "Cards", "/opt/bin/cards", I_APP, 4, pic_cards },
 };
 #define N_ICONS		((int)(sizeof(icons) / sizeof(icons[0])))
 
@@ -1133,6 +1209,8 @@ static void draw_info(int force)
 {
 	char s[40], c[8];
 
+	if (app_has_bottom())
+		return;
 	c[0] = 0;
 	if (note_until) {
 		snprintf(s, sizeof(s), "%s", note);
@@ -1157,6 +1235,8 @@ static void draw_tabs(void)
 		draw_title();
 		return;
 	}
+	if (app_has_bottom())
+		return;
 	for (i = 0; i < MAX_TASKS; i++) {
 		if (tasks[i].kind == T_FREE)
 			bot_fill(i * TAB_W, 0, TAB_W, TAB_H, B_BG);
@@ -1167,17 +1247,20 @@ static void draw_tabs(void)
 	draw_info(1);
 }
 
-static int pad_shown = -1;
-
 static void draw_input(void)
 {
-	int pad = front >= 0 && tasks[front].kind == T_APP &&
-		  tasks[front].input == DK_PAD;
+	int pad = front >= 0 && tasks[front].kind == T_APP ?
+		  tasks[front].input : DK_KEYBOARD;
+
+	if (pad == DK_TYPING)
+		pad = DK_KEYBOARD;
 
 	if (home || pad == pad_shown)
 		return;
 	pad_shown = pad;
-	if (pad) {
+	if (pad == DK_BOTTOM) {			/* the app draws it */
+		bot_fill(0, 0, W, STRIP_Y, B_BG);
+	} else if (pad) {
 		bot_fill(0, KB_Y, W, DK_PAD_H, B_EDGE);
 		bot_fill(1, KB_Y + 1, W - 2, DK_PAD_H - 2, B_PAD);
 		bot_text(W / 2 - 36, KB_Y + 54, "touch pad", B_DIM);
@@ -1584,13 +1667,19 @@ static void touch(int pen, int x, int y)
 	static int was, on_pad;
 	struct task *a = front_app();
 	const struct key *k;
+	int y0 = a && a->input == DK_BOTTOM ? 0 : KB_Y;
 
-	/* the pad gets the whole stroke: press, moves and release */
-	if (!home && a && a->input == DK_PAD &&
-	    (on_pad || (pen && !was && y >= KB_Y && y < STRIP_Y))) {
+	/* the pad, or the app's own picture, gets the whole stroke: press,
+	 * moves and release */
+	if (!home && a && (a->input == DK_PAD || a->input == DK_BOTTOM) &&
+	    (on_pad || (pen && !was && y >= y0 && y < STRIP_Y))) {
+		if (pen && off_armed) {
+			off_armed = 0;
+			draw_strip();
+		}
 		on_pad = pen;
 		was = pen;
-		app_event(a, DK_EV_TOUCH, pen, 0, x, clampi(y - KB_Y, 0, DK_PAD_H - 1));
+		app_event(a, DK_EV_TOUCH, pen, 0, x, clampi(y, y0, STRIP_Y - 1) - y0);
 		return;
 	}
 	on_pad = 0;
@@ -1740,6 +1829,15 @@ static void run_script(void)
 
 			touch(1, x, y);
 			touch(0, x, y);
+		} else if (!strncmp(line, "drag ", 5)) {	/* X0 Y0 X1 Y1 */
+			int v[4] = { 0 }, n;
+
+			for (n = 0; n < 4 && *arg; n++)
+				v[n] = strtol(arg, &arg, 10);
+			for (n = 0; n <= 8; n++)
+				touch(1, v[0] + (v[2] - v[0]) * n / 8,
+				      v[1] + (v[3] - v[1]) * n / 8);
+			touch(0, v[2], v[3]);
 		} else if (!strncmp(line, "icon ", 5)) {	/* HOME, then the icon */
 			int list[N_ICONS], n, pos, x, y;
 
@@ -1916,6 +2014,7 @@ static void palette(void)
 		r[i] = rr * 257;
 		g[i] = gg * 257;
 		b[i] = bb * 257;
+		pal555[i] = RGB(rr >> 3, gg >> 3, bb >> 3);
 	}
 	ioctl(fb0, FBIOPUTCMAP, &cmap);
 }

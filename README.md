@@ -46,6 +46,11 @@ Tested on a DS Lite with a DSpico flashcart; everything also runs in DeSmuME.
   and free space; open text files in the editor; rename, copy, cut and paste,
   delete (files and empty folders), new folder.
 
+- **Solitaire (`cards`, desk's Cards icon):** played on the touch screen:
+  drag cards with the stylus, or use the D-pad and A. Undo, and the game is
+  kept on the card between sittings. Its rules follow
+  [Nugget Linux](https://github.com/ActionRetro/nugget-linux)'s Solitaire.
+
 About 900 KB of RAM is free at the shell prompt.
 
 ## Running it on a DS
@@ -56,7 +61,7 @@ patches (a DSpico with Pico Loader is tested).
 1. Build (below), or take `moose-linux-ds.nds` from a CI run's artifact.
 2. Copy `moose-linux-ds.nds` to the card and start it from the flashcart's
    menu.
-3. Copy `net`, `web`, `edit` and `files` from `out/sd/moose/opt/bin/`
+3. Copy `net`, `web`, `edit`, `files` and `cards` from `out/sd/moose/opt/bin/`
    into `moose/opt/bin/` on the card (Moose creates the folder on first
    boot). They run from the card, so they only use RAM while they run.
 
@@ -101,6 +106,7 @@ every push and uploads `out/test/` and the built image as an artifact.
 | `userland/web/` | `web`, the text browser: the HTML-to-text renderer and the desk app |
 | `userland/edit/` | `edit`, the text editor (a desk app) |
 | `userland/files/` | `files`, the file manager (a desk app) |
+| `userland/cards/` | `cards`, Solitaire (a desk app that draws on the touch screen) |
 | `userland/` | BusyBox config, uClibc XIP support, test programs |
 | `docker/` | build image and the scripts that run inside it |
 | `emu/` | headless DeSmuME image, screen-to-text decoder, FAT image maker, boot test |

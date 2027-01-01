@@ -85,6 +85,7 @@ jobs:
           name: boot-test
           path: |
             out/test/
+            out/test-cards/
             out/moose-linux-ds.nds
             out/sd/
             out/config-boot

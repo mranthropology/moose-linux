@@ -142,6 +142,19 @@ def worm():
     return p
 
 
+def cards():
+    p = Pic()
+    p.box(2, 1, 14, 17)                      # a card, and one in front of it
+    p.fill(4, 3, 5, 6)
+    p.fill(8, 5, 21, 23, ink=False)
+    p.box(9, 6, 21, 22)
+    p.fill(11, 8, 12, 11)                    # its corner
+    for i in range(4):                       # a diamond
+        p.line(15 - i, 12 + i, 16 + i, 12 + i)
+        p.line(15 - i, 19 - i, 16 + i, 19 - i)
+    return p
+
+
 def leave():
     p = Pic()
     p.box(2, 1, 13, 22)                      # a door frame
@@ -156,7 +169,8 @@ def leave():
 
 
 ICONS = [('term', term), ('edit', edit), ('files', files), ('web', web),
-         ('sysmon', sysmon), ('setup', setup), ('worm', worm), ('exit', leave)]
+         ('sysmon', sysmon), ('setup', setup), ('worm', worm), ('cards', cards),
+         ('exit', leave)]
 
 
 def main():

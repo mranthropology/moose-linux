@@ -115,6 +115,12 @@ Type `desk` and press `RET`.
     - Open and close Web, Edit and Files many times, in any order, with a terminal or two open. Each should open every time. Web needs a piece of about 92 KB.
     - If one says it's out of memory, report the memory line from the home screen.
     - Join WiFi and load a few pages too: the kernel now keeps less memory back for itself (64 KB, was 162), and the emulator can't test the radio.
+18. **Solitaire on the touch screen** (confirmed working on a DS Lite, 2027-01-01). Copy `out/sd/moose/opt/bin/cards` to the card's `moose/opt/bin` and open **Cards** from the home screen.
+    - Drag cards about, a long run of them too. Does the card keep up with the stylus, and does it flicker or tear?
+    - Tap small targets: one card in a long column, **UNDO**, **NEW** (tap twice). Does the right one answer?
+    - Tap a card, then where it goes. Tap one twice: it goes to its foundation if it can.
+    - Play with the D-pad, A and B alone; then Y (undo), X (to the foundation), L or R (turn a card).
+    - Tap **HOME**, then **TASK**: the table should come back as it was. **CLOSE** it and open it again, and after a power-off too: the same game goes on.
 - Two apps can run at once (their pictures live in spare video memory); desk asks you to close one before a third.
 - The buttons type into the front terminal: the D-pad and A through the green highlight on desk's keyboard, Start Enter, B Backspace, Select Tab, X space, Y `/`. L and R latch Shift and Ctrl. Apps in front (worm, setup) still get the D-pad and A directly.
 
@@ -133,4 +139,5 @@ Type `desk` and press `RET`.
 - For downloads: what `net get` printed, and the speed.
 - For the browser: photos of a loaded page and of anything that looks wrong, and how long FrogFind's pages took.
 - For the editor: whether typing keeps up, and a photo of anything that looks wrong.
+- For Solitaire: how dragging feels, any flicker, and whether the cards are big enough to hit and read.
 - For the file manager: what worked, any message that looked wrong, and how fast a big copy went.

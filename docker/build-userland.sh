@@ -123,6 +123,13 @@ F=$W/linux-7.3.9/lib/fonts/font_mini_4x6.c
   echo "};"; } > /tmp/font4x6.h
 [ $(grep -c '^\s*0x' /tmp/font4x6.h) = 1536 ] || { echo "FAIL: font4x6.h"; exit 1; }
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -I/tmp $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/desk $U/apps/desk.c
+# cards: Solitaire, a desk app on the card that draws on the touch screen
+${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -I/tmp $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/cards $U/cards/cards.c $U/sdk/libdesk.c
+rm -f /out/sd/moose/opt/bin/cards.gdb
+$FLTHDR /out/sd/moose/opt/bin/cards | awk '/Data Start/{ds=strtonum($3)} /BSS End/{be=strtonum($3)} /Stack Size/{st=strtonum($3)}
+  END{printf "cards: code %d KB, data+stack %d KB\n", ds/1024, (be-ds+st)/1024; if (ds > 32768 || be-ds+st > 32768) {print "FAIL: cards is over 32 KB code or data"; exit 1}}'
+# its rules and drawing, for the build machine: test-boot.sh runs it
+gcc -O2 -Wall -Wextra -Werror -I/tmp -o /out/testbin/cardstest $U/tests/cardstest.c
 # desk apps (Phase 8 milestone 3): one multi-call binary on the app library
 # (userland/sdk), no stdio; /bin/sysmon, worm and setup are links to it
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/apps $U/apps/bundle/*.c $U/sdk/libdesk.c
