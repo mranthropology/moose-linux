@@ -33,7 +33,7 @@ Tested on a DS Lite with a DSpico flashcart; everything also runs in DeSmuME.
   TCP/IP stack doesn't fit in 4 MB, so networking is a user program built on
   [lwIP](https://savannah.nongnu.org/projects/lwip/): `net up` (DHCP),
   `net ping HOST`, `net get URL` (downloads; https:// too, over TLS 1.2 with
-  [BearSSL](https://bearssl.org/), not yet tried on a DS). The DS's radio is
+  [BearSSL](https://bearssl.org/)). The DS's radio is
   802.11b only, with no WPA; WEP isn't supported yet.
 - **Web browser (`web`, desk's Web icon):** plain http:// pages as text,
   links chosen with the D-pad, an address bar and simple search forms.

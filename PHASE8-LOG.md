@@ -420,3 +420,15 @@ Four more apps for the touch screen, in `userland/touch`, each 14 to 17 KB of co
 **Tests:** each app has one for the build computer (`userland/tests/*test.c`, on `fakedesk.h`), which plays it with made-up input and checks the rules and that no change is left undrawn, mid-slide too. `emu/touchtest.sh` uses all four in the emulator. Boot test 61, cards 8, touch 8, all passing, and `tls-test.sh`. The emulator has no radio, so the WiFi panel's list has only been tried with made-up networks.
 
 **On hardware:** all four work on the test DS Lite (step 21 of `HARDWARE-TEST.md`).
+
+## 2027-01-01: `net get` without a file name
+
+First try of https on the test DS Lite: www.google.com was secured in 982 ms (ECDSA, ChaCha20), and expired.badssl.com was refused as expired. But `net get https://example.com` ended without a word.
+
+- **The bug:** the file's name was worked out after a pass through the network loop, but the headers and the page can come in the same pass, always so for a small page over https. The name was then still NULL when the file was to be created. Plain http had it too. Now the name is chosen when the file is created, which also names it after a redirect's target, not its source.
+- **Why no test found it:** every one of `tls-test.sh`'s downloads gave a file name. Four now don't.
+- **Read-only folder:** run from `/`, which can't be written to, it only said "couldn't create the file". Now: "this folder is read-only: cd /home and try again".
+
+**Tests:** `tls-test.sh` passes with the five new checks, and fetches the real example.com.
+
+**On hardware:** with the fix, the test DS Lite saves a page over https (step 18 of `HARDWARE-TEST.md`). example.com (577 bytes) took 3.9 s in all. The Wikipedia page (720 KB) came at 36 KB/s, far below the 567 KB/s the emulator gives for decrypting ChaCha20, so the limit is probably the radio, the TCP window (4 packets) or writing to the card. No plain http speed has been noted to compare it with.

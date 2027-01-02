@@ -36,6 +36,17 @@ try "plain http" http://plain.test/ "$S"
 try "plain http cut short" http://short.test/ "net get: "
 try redirect https://redir.test/ "saved out.bin: 5 bytes"
 try "http to https" http://up.test/ "$S"
+noname() {  # noname NAME URL FILE: no file name given, so it's the address's last part
+  rm -f "$3"; timeout 60 ./nets get "$2" > log.txt 2>&1 || true
+  if grep -qF "saved $3: " log.txt && [ -s "$3" ]; then echo "PASS  $1: $3"; else echo "FAIL  $1: $(tr '\r\n' '  ' < log.txt | cut -c1-230)"; bad=1; fi
+  rm -f "$3"
+}
+noname "no file name" https://rsa.test/ index.html
+noname "no file name, a path" "https://rsa.test/a/page.html?x=1" page.html
+noname "no file name, plain http" http://plain.test/ index.html
+noname "no file name, redirect" https://redir.test/ moved
+mkdir -p ro && mount -t tmpfs -o ro none ro 2>/dev/null && { (cd ro && timeout 60 ../nets get https://rsa.test/) > log.txt 2>&1 || true
+  grep -qF "read-only: cd /home" log.txt && echo "PASS  read-only folder" || { echo "FAIL  read-only folder: $(cat log.txt)"; bad=1; }; umount ro; } || echo "SKIP  read-only folder: can't mount here"
 try expired https://expired.test/ "has expired"
 try "not valid yet" https://future.test/ "has expired"
 try "wrong name" https://wrong.test/ "for another site"

@@ -13,6 +13,7 @@
  * No stdio: it would add ~20 KB to every run (the binary is loaded from
  * the card into RAM).
  */
+#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <stdlib.h>
@@ -251,13 +252,32 @@ static int flush_out(void)
 	return ok ? 0 : -1;
 }
 
+/* the file to save as: the one asked for, or the final address's last part */
+static void name_file(struct http *h)
+{
+	static char name[64];
+	const char *b = strrchr(h->path, '/') + 1;
+	int n = strcspn(b, "?#");
+
+	if (out_name)
+		return;
+	if (n > (int)sizeof(name) - 1)
+		n = sizeof(name) - 1;
+	memcpy(name, b, n);
+	name[n] = 0;
+	out_name = n ? name : "index.html";
+}
+
 static int get_sink(struct http *h, const char *p, int n)
 {
 	if (out < 0) {
+		name_file(h);	/* here: the page can come with the headers */
 		out = strcmp(out_name, "-") ?
 		      open(out_name, O_WRONLY | O_CREAT | O_TRUNC, 0644) : 1;
 		if (out < 0) {
-			h->sink_why = "couldn't create the file";
+			h->sink_why = errno == EROFS ?
+				"this folder is read-only: cd /home and try again" :
+				"couldn't create the file";
 			return -1;
 		}
 	}
@@ -287,11 +307,11 @@ static void putkb(long n)
 static int get(const char *url, const char *file)
 {
 	static struct http h;
-	static char name[64];
 	unsigned int t0, shown, ms;
 	const char *seen = "";
 
 	address(0);
+	out_name = file;
 	h.sink = get_sink;
 	if (http_start(&h, url))
 		die(h.why);
@@ -316,20 +336,6 @@ static int get(const char *url, const char *file)
 				putkb(h.length);
 			}
 			put("   ");
-		}
-		if (!out_name) {		/* named after the final URL */
-			if (file) {
-				out_name = file;
-			} else if (h.state == HTTP_BODY || h.state == HTTP_DONE) {
-				const char *b = strrchr(h.path, '/') + 1;
-				int n = strcspn(b, "?#");
-
-				if (n > (int)sizeof(name) - 1)
-					n = sizeof(name) - 1;
-				memcpy(name, b, n);
-				name[n] = 0;
-				out_name = n ? name : "index.html";
-			}
 		}
 	}
 	if (out >= 0 && flush_out() && h.state == HTTP_DONE) {
