@@ -51,12 +51,13 @@
 
 	/* Top screen: engine A, BG2 as an 8-bit 512x512 bitmap in VRAM banks
 	 * A+B (mapped at 0x06000000), panned by the hardware (mach-nds/fb.c).
+	 * Bank D comes after them: spare memory for programs.
 	 * The stub's VRAM-display mode only lasts until this probes. */
 	framebuffer@6000000 {
 		compatible = "nintendo,nds-fb";
 		reg = <0x04000000 0x30>, <0x04000240 0x2>, <0x05000000 0x200>,
-		      <0x06000000 0x40000>;
-		reg-names = "engine", "vramcnt", "palette", "vram";
+		      <0x06000000 0x60000>, <0x04000243 0x1>;
+		reg-names = "engine", "vramcnt", "palette", "vram", "vramcnt-d";
 	};
 
 	/* IME/IE/IF. Sources: 0 VBlank, 3-6 timers 0-3, 12 keypad, 18 IPC FIFO */

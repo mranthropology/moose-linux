@@ -82,7 +82,7 @@ static const struct fb_ops nds_fb_ops = {
 static int nds_fb_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
-	void __iomem *vramcnt, *vram;
+	void __iomem *vramcnt, *vramcnt_d, *vram;
 	struct resource *res;
 	struct fb_info *info;
 	struct nds_fb *f;
@@ -96,9 +96,11 @@ static int nds_fb_probe(struct platform_device *pdev)
 
 	f->regs = devm_platform_ioremap_resource_byname(pdev, "engine");
 	vramcnt = devm_platform_ioremap_resource_byname(pdev, "vramcnt");
+	vramcnt_d = devm_platform_ioremap_resource_byname(pdev, "vramcnt-d");
 	f->pal = devm_platform_ioremap_resource_byname(pdev, "palette");
 	vram = devm_platform_get_and_ioremap_resource(pdev, 3, &res);
-	if (IS_ERR(f->regs) || IS_ERR(vramcnt) || IS_ERR(f->pal) || IS_ERR(vram)) {
+	if (IS_ERR(f->regs) || IS_ERR(vramcnt) || IS_ERR(vramcnt_d) ||
+	    IS_ERR(f->pal) || IS_ERR(vram)) {
 		err = -ENODEV;
 		goto fail;
 	}
@@ -106,6 +108,11 @@ static int nds_fb_probe(struct platform_device *pdev)
 	/* VRAM A and B: engine A BG memory, offsets 0 and 1 (0x06000000+) */
 	writeb(0x81, vramcnt);
 	writeb(0x89, vramcnt + 1);
+	/*
+	 * Bank D follows them, past the bitmap: never shown, it is 128 KB for
+	 * programs to keep data in through mmap() (Doom does).
+	 */
+	writeb(0x91, vramcnt_d);
 	for (i = 0; i < resource_size(res); i += 4)	/* VRAM: no byte writes */
 		writel(0, vram + i);
 	writew(BG2CNT_512x512_8BPP, f->regs + BG2CNT);
@@ -119,7 +126,7 @@ static int nds_fb_probe(struct platform_device *pdev)
 
 	info->fbops = &nds_fb_ops;
 	info->screen_base = vram;
-	info->screen_size = resource_size(res);
+	info->screen_size = VXRES * VYRES;
 	info->pseudo_palette = f->pseudo_palette;
 	info->flags = FBINFO_HWACCEL_YPAN | FBINFO_READS_FAST;
 

@@ -115,6 +115,7 @@ every push and uploads `out/test/` and the built image as an artifact.
 | `userland/files/` | `files`, the file manager (a desk app) |
 | `userland/cards/` | `cards`, Solitaire (a desk app that draws on the touch screen) |
 | `userland/touch/` | `wifiset`, `calc`, `doubles` and `facets`, small apps for the touch screen |
+| `userland/doom/` | an experiment: Doom, from the console; not in the normal build |
 | `userland/` | BusyBox config, uClibc XIP support, test programs |
 | `docker/` | build image and the scripts that run inside it |
 | `emu/` | headless DeSmuME image, screen-to-text decoder, FAT image maker, boot test |

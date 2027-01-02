@@ -1,6 +1,6 @@
 diff -urN a/arch/arm/mach-nds/Kconfig b/arch/arm/mach-nds/Kconfig
---- a/arch/arm/mach-nds/Kconfig	2027-01-01 19:56:46.503535132 +0000
-+++ b/arch/arm/mach-nds/Kconfig	2027-01-01 19:56:46.506535312 +0000
+--- a/arch/arm/mach-nds/Kconfig	2027-01-02 03:05:31.165737552 +0000
++++ b/arch/arm/mach-nds/Kconfig	2027-01-02 03:05:31.173741552 +0000
 @@ -6,7 +6,53 @@
  	select USE_OF
  	select NO_IOPORT_MAP
@@ -56,8 +56,8 @@ diff -urN a/arch/arm/mach-nds/Kconfig b/arch/arm/mach-nds/Kconfig
 +	  into the kernel image when it starts it (a 16 KB stub in .data).
 +	  Partitions show up as /dev/dldi1 and so on.
 diff -urN a/arch/arm/mach-nds/Makefile b/arch/arm/mach-nds/Makefile
---- a/arch/arm/mach-nds/Makefile	2027-01-01 19:56:46.503535132 +0000
-+++ b/arch/arm/mach-nds/Makefile	2027-01-01 19:56:46.506535312 +0000
+--- a/arch/arm/mach-nds/Makefile	2027-01-02 03:05:31.165737552 +0000
++++ b/arch/arm/mach-nds/Makefile	2027-01-02 03:05:31.170740052 +0000
 @@ -1,2 +1,6 @@
  # SPDX-License-Identifier: GPL-2.0-only
 -obj-y := nds.o
@@ -68,7 +68,7 @@ diff -urN a/arch/arm/mach-nds/Makefile b/arch/arm/mach-nds/Makefile
 +obj-$(CONFIG_NDS_DLDI) += dldi.o dldi_stub.o
 diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 --- a/arch/arm/mach-nds/arm7.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/arm7.c	2027-01-01 19:56:46.507535372 +0000
++++ b/arch/arm/mach-nds/arm7.c	2027-01-02 03:05:31.174742052 +0000
 @@ -0,0 +1,387 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -459,7 +459,7 @@ diff -urN a/arch/arm/mach-nds/arm7.c b/arch/arm/mach-nds/arm7.c
 +builtin_platform_driver(nds_arm7_driver);
 diff -urN a/arch/arm/mach-nds/dldi.c b/arch/arm/mach-nds/dldi.c
 --- a/arch/arm/mach-nds/dldi.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/dldi.c	2027-01-01 19:56:46.507535372 +0000
++++ b/arch/arm/mach-nds/dldi.c	2027-01-02 03:05:31.177743552 +0000
 @@ -0,0 +1,300 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -763,7 +763,7 @@ diff -urN a/arch/arm/mach-nds/dldi.c b/arch/arm/mach-nds/dldi.c
 +builtin_platform_driver(dldi_driver);
 diff -urN a/arch/arm/mach-nds/dldi_stub.S b/arch/arm/mach-nds/dldi_stub.S
 --- a/arch/arm/mach-nds/dldi_stub.S	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/dldi_stub.S	2027-01-01 19:56:46.507535372 +0000
++++ b/arch/arm/mach-nds/dldi_stub.S	2027-01-02 03:05:31.177743552 +0000
 @@ -0,0 +1,43 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
@@ -810,8 +810,8 @@ diff -urN a/arch/arm/mach-nds/dldi_stub.S b/arch/arm/mach-nds/dldi_stub.S
 +	.org	nds_dldi + (1 << DLDI_SPACE_LOG2)
 diff -urN a/arch/arm/mach-nds/fb.c b/arch/arm/mach-nds/fb.c
 --- a/arch/arm/mach-nds/fb.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/fb.c	2027-01-01 19:56:46.507535372 +0000
-@@ -0,0 +1,179 @@
++++ b/arch/arm/mach-nds/fb.c	2027-01-02 03:05:31.175742552 +0000
+@@ -0,0 +1,186 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Nintendo DS: top-screen framebuffer with hardware vertical panning.
@@ -896,7 +896,7 @@ diff -urN a/arch/arm/mach-nds/fb.c b/arch/arm/mach-nds/fb.c
 +static int nds_fb_probe(struct platform_device *pdev)
 +{
 +	struct device *dev = &pdev->dev;
-+	void __iomem *vramcnt, *vram;
++	void __iomem *vramcnt, *vramcnt_d, *vram;
 +	struct resource *res;
 +	struct fb_info *info;
 +	struct nds_fb *f;
@@ -910,9 +910,11 @@ diff -urN a/arch/arm/mach-nds/fb.c b/arch/arm/mach-nds/fb.c
 +
 +	f->regs = devm_platform_ioremap_resource_byname(pdev, "engine");
 +	vramcnt = devm_platform_ioremap_resource_byname(pdev, "vramcnt");
++	vramcnt_d = devm_platform_ioremap_resource_byname(pdev, "vramcnt-d");
 +	f->pal = devm_platform_ioremap_resource_byname(pdev, "palette");
 +	vram = devm_platform_get_and_ioremap_resource(pdev, 3, &res);
-+	if (IS_ERR(f->regs) || IS_ERR(vramcnt) || IS_ERR(f->pal) || IS_ERR(vram)) {
++	if (IS_ERR(f->regs) || IS_ERR(vramcnt) || IS_ERR(vramcnt_d) ||
++	    IS_ERR(f->pal) || IS_ERR(vram)) {
 +		err = -ENODEV;
 +		goto fail;
 +	}
@@ -920,6 +922,11 @@ diff -urN a/arch/arm/mach-nds/fb.c b/arch/arm/mach-nds/fb.c
 +	/* VRAM A and B: engine A BG memory, offsets 0 and 1 (0x06000000+) */
 +	writeb(0x81, vramcnt);
 +	writeb(0x89, vramcnt + 1);
++	/*
++	 * Bank D follows them, past the bitmap: never shown, it is 128 KB for
++	 * programs to keep data in through mmap() (Doom does).
++	 */
++	writeb(0x91, vramcnt_d);
 +	for (i = 0; i < resource_size(res); i += 4)	/* VRAM: no byte writes */
 +		writel(0, vram + i);
 +	writew(BG2CNT_512x512_8BPP, f->regs + BG2CNT);
@@ -933,7 +940,7 @@ diff -urN a/arch/arm/mach-nds/fb.c b/arch/arm/mach-nds/fb.c
 +
 +	info->fbops = &nds_fb_ops;
 +	info->screen_base = vram;
-+	info->screen_size = resource_size(res);
++	info->screen_size = VXRES * VYRES;
 +	info->pseudo_palette = f->pseudo_palette;
 +	info->flags = FBINFO_HWACCEL_YPAN | FBINFO_READS_FAST;
 +
@@ -993,7 +1000,7 @@ diff -urN a/arch/arm/mach-nds/fb.c b/arch/arm/mach-nds/fb.c
 +builtin_platform_driver(nds_fb_driver);
 diff -urN a/arch/arm/mach-nds/irq.c b/arch/arm/mach-nds/irq.c
 --- a/arch/arm/mach-nds/irq.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/irq.c	2027-01-01 19:56:46.508535431 +0000
++++ b/arch/arm/mach-nds/irq.c	2027-01-02 03:05:31.169739552 +0000
 @@ -0,0 +1,100 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -1097,7 +1104,7 @@ diff -urN a/arch/arm/mach-nds/irq.c b/arch/arm/mach-nds/irq.c
 +IRQCHIP_DECLARE(nds_irq, "nintendo,nds-irq", nds_irq_of_init);
 diff -urN a/arch/arm/mach-nds/keypad.c b/arch/arm/mach-nds/keypad.c
 --- a/arch/arm/mach-nds/keypad.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/keypad.c	2027-01-01 19:56:46.508535431 +0000
++++ b/arch/arm/mach-nds/keypad.c	2027-01-02 03:05:31.178744052 +0000
 @@ -0,0 +1,112 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -1212,8 +1219,8 @@ diff -urN a/arch/arm/mach-nds/keypad.c b/arch/arm/mach-nds/keypad.c
 +MODULE_DESCRIPTION("Nintendo DS ARM9 buttons");
 +MODULE_LICENSE("GPL");
 diff -urN a/arch/arm/mach-nds/nds.c b/arch/arm/mach-nds/nds.c
---- a/arch/arm/mach-nds/nds.c	2027-01-01 19:56:46.503535132 +0000
-+++ b/arch/arm/mach-nds/nds.c	2027-01-01 19:56:46.508535431 +0000
+--- a/arch/arm/mach-nds/nds.c	2027-01-02 03:05:31.165737552 +0000
++++ b/arch/arm/mach-nds/nds.c	2027-01-02 03:05:31.171740552 +0000
 @@ -1,12 +1,48 @@
  // SPDX-License-Identifier: GPL-2.0-only
  /*
@@ -1268,7 +1275,7 @@ diff -urN a/arch/arm/mach-nds/nds.c b/arch/arm/mach-nds/nds.c
  	"nintendo,dsi",
 diff -urN a/arch/arm/mach-nds/nds.h b/arch/arm/mach-nds/nds.h
 --- a/arch/arm/mach-nds/nds.h	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/nds.h	2027-01-01 19:56:46.508535431 +0000
++++ b/arch/arm/mach-nds/nds.h	2027-01-02 03:05:31.174742052 +0000
 @@ -0,0 +1,22 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +#ifndef __MACH_NDS_H
@@ -1294,7 +1301,7 @@ diff -urN a/arch/arm/mach-nds/nds.h b/arch/arm/mach-nds/nds.h
 +#endif
 diff -urN a/arch/arm/mach-nds/nocash.c b/arch/arm/mach-nds/nocash.c
 --- a/arch/arm/mach-nds/nocash.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/nocash.c	2027-01-01 19:56:46.509535491 +0000
++++ b/arch/arm/mach-nds/nocash.c	2027-01-02 03:05:31.172741052 +0000
 @@ -0,0 +1,137 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -1435,7 +1442,7 @@ diff -urN a/arch/arm/mach-nds/nocash.c b/arch/arm/mach-nds/nocash.c
 +console_initcall(nocash_init);
 diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 --- a/arch/arm/mach-nds/osk.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/osk.c	2027-01-01 19:56:46.509535491 +0000
++++ b/arch/arm/mach-nds/osk.c	2027-01-02 03:05:31.176743052 +0000
 @@ -0,0 +1,562 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -2001,7 +2008,7 @@ diff -urN a/arch/arm/mach-nds/osk.c b/arch/arm/mach-nds/osk.c
 +}
 diff -urN a/arch/arm/mach-nds/timer.c b/arch/arm/mach-nds/timer.c
 --- a/arch/arm/mach-nds/timer.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/timer.c	2027-01-01 19:56:46.509535491 +0000
++++ b/arch/arm/mach-nds/timer.c	2027-01-02 03:05:31.170740052 +0000
 @@ -0,0 +1,158 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -2163,7 +2170,7 @@ diff -urN a/arch/arm/mach-nds/timer.c b/arch/arm/mach-nds/timer.c
 +TIMER_OF_DECLARE(nds_timer, "nintendo,nds-timer", nds_timer_of_init);
 diff -urN a/arch/arm/mach-nds/wifi.c b/arch/arm/mach-nds/wifi.c
 --- a/arch/arm/mach-nds/wifi.c	1970-01-01 00:00:00.000000000 +0000
-+++ b/arch/arm/mach-nds/wifi.c	2027-01-01 19:56:46.513535731 +0000
++++ b/arch/arm/mach-nds/wifi.c	2027-01-02 03:05:31.178744052 +0000
 @@ -0,0 +1,584 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*

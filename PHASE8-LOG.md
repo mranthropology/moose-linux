@@ -432,3 +432,20 @@ First try of https on the test DS Lite: www.google.com was secured in 982 ms (EC
 **Tests:** `tls-test.sh` passes with the five new checks, and fetches the real example.com.
 
 **On hardware:** with the fix, the test DS Lite saves a page over https (step 18 of `HARDWARE-TEST.md`). example.com (577 bytes) took 3.9 s in all. The Wikipedia page (720 KB) came at 36 KB/s, far below the 567 KB/s the emulator gives for decrypting ChaCha20, so the limit is probably the radio, the TCP window (4 packets) or writing to the card. No plain http speed has been noted to compare it with.
+
+## 2027-01-01: Doom, and video memory for programs
+
+An experiment in `userland/doom`: the GBADoom engine, run from the console. No sound. It isn't in the normal build, and the engine and the WAD aren't in this repository.
+
+- **The WAD stays on the card.** The GBA reads it in place from the cartridge. Here sprites and flats go through a 96 KB cache in RAM, and wall columns through 160 KB of the top screen's video memory that isn't shown.
+- **First version, on the test DS Lite:** E1M1 at 65.3 frames/s over 1200 frames, the longest 91 ms. It plays well, but ran out of memory twice.
+
+**Bank D:** the kernel now maps the DS's video memory bank D (128 KB, unused until now) after the top screen's own, at 0x06040000. `/dev/fb0` reports it in `smem_len`, and a program can `mmap()` it. Like all video memory it takes no byte writes. Doom keeps the fixed part of each level there.
+
+Also for memory: the status bar's faces are read when needed, and a leak of each level's list of things is fixed.
+
+**Result, in the emulator:** all nine shareware levels run. E1M1 to E1M8 in one go, with free memory split into small pieces, needs at most 199 of Doom's 260 KB. E1M6, the biggest, runs at 42 frames/s, E1M1 at 61.
+
+**Tests:** the same pictures as on the build computer, and with any cache sizes (`cachetest.sh`). 20,000 frames of random play on each level, twice, on the build computer. Moose's own checks: 77, all passing. 972 KB free at boot, as before; the boot test wants 970.
+
+**On hardware:** bank D and the bigger levels have not been tried yet (step 22 of `HARDWARE-TEST.md`). Tearing is likely: a frame is copied while the screen is being drawn.

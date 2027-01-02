@@ -139,6 +139,10 @@ Type `desk` and press `RET`.
     - **Doubles:** stroke across the board each way, and use the D-pad. Do the tiles slide smoothly?
     - **Facets:** drag a gem onto its neighbour; tap one and then the other; A and then the D-pad. Is the fall smooth, or does it stutter when many fall?
     - **CLOSE** both games and open them again: the same game goes on.
+22. **Doom's bigger levels** (not yet tried on a DS). Needs `userland/doom` built, and the new `moose-linux-ds.nds`.
+    - `doom -warp 6 -bench 1200`: does it finish, and with what figures? Broken walls, missing rooms or a crash as the level loads would point to video memory bank D.
+    - `doom`, from E1M1 into E1M2 through the exit: does E1M2 load?
+    - Is there tearing? Does Start+Select get back to the prompt?
 
 ## What to report
 
