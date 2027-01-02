@@ -19,7 +19,7 @@ sleep 2
 # The card: a FAT16 image in the GBA slot's emulated CompactFlash, which the
 # test image's DLDI driver (boot/dldi-mpcf) reads and writes
 head -c 1200000 /dev/zero > /tmp/fill.bin	# for fragtest: fills the file cache
-python3 -I /emu/fatimg.py make $T/card.img "fill.bin=@/tmp/fill.bin" "moose/opt/bin/fragtest=@/out/testbin/fragtest" "moose/opt/bin/tlsbench=@/out/testbin/tlsbench" "moose/opt/bin/nets=@/out/sd/moose/opt/bin/nets" $(for f in /out/testbin/tls/*; do echo "tls/${f##*/}=@$f"; done) "hello.txt=hello from the card
+python3 -I /emu/fatimg.py make $T/card.img "desktest=@/out/testbin/deskscript" "fill.bin=@/tmp/fill.bin" "moose/opt/bin/fragtest=@/out/testbin/fragtest" "moose/opt/bin/tlsbench=@/out/testbin/tlsbench" "moose/opt/bin/nets=@/out/sd/moose/opt/bin/nets" $(for f in /out/testbin/tls/*; do echo "tls/${f##*/}=@$f"; done) "hello.txt=hello from the card
 " "moose/opt/bin/net=@/out/sd/moose/opt/bin/net" "moose/opt/bin/web=@/out/sd/moose/opt/bin/web" "moose/opt/bin/edit=@/out/sd/moose/opt/bin/edit" "moose/opt/bin/files=@/out/sd/moose/opt/bin/files"
 stdbuf -oL desmume-cli --disable-sound --cflash-image $T/card.img /out/$ROM > $T/emu.log 2>&1 &
 EMU=$!
@@ -205,7 +205,7 @@ if [ $booted = 0 ]; then
   tap 32 180; sleep 1; tap 224 92; sleep 3; screen desk5	# HOME, Exit
 fi
 # 7. desk apps (Phase 8 milestone 3), driven by desk's script mode
-#    (/etc/desk.test): worm on the touch pad, sysmon, switching, CLOSE
+#    (/sd/desktest, from build-userland.sh): worm on the touch pad, sysmon, switching, CLOSE
 if [ $booted = 0 ]; then
   taps 80,132 72,108 64,132 160,132 104,108 72,108 64,132 104,108 236,132	# desktest RET
   waitlog 'desk: step worm' 20 && { screen worm; both wormpair; }

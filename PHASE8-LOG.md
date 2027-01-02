@@ -404,3 +404,19 @@ Which of the two it was each time isn't known. `boot/arm7/wifitest.c` checks bot
 Boot test: 61 checks and the 8 for the cards, all passing. 972 KB free at boot.
 
 **On hardware:** it works on the test DS Lite (step 20 of `HARDWARE-TEST.md`).
+
+## 2027-01-01: a WiFi panel, a calculator and two games
+
+Four more apps for the touch screen, in `userland/touch`, each 14 to 17 KB of code and 8 to 10 KB of data and stack, run from the card:
+- **`wifiset`**, desk's WiFi icon, is new. It runs the `wifi` command and reads what it prints, so a 10-second search doesn't freeze it and both remember the same network. Names appear once, the strongest first; encrypted ones are marked LOCK, since the radio can't join them yet.
+- **`calc`, `doubles` and `facets`** follow Nugget Linux's Calculator, Doubles and Facets (GPL-2.0), with new drawing. Different from Nugget's calculator: a second operator replaces the first (5 + x 3 is 15), and sums carry on from the whole number, not the ten digits shown (1 / 3 x 3 is 1). Games and best scores are saved.
+
+**Drawing** is shared, in `userland/sdk/paint.c`: an app has one function that draws everything, and any part of the screen is made from it in finished 1 KB pieces, as in Solitaire. Slides and falls go by the clock, so a slow moment drops frames and not speed.
+
+**Home screen:** 14 icons don't fit 12 places. With more than 12, the last place is More, for the next page. The first ones stayed where they were.
+
+**Memory:** the icons took the ROM image over a 4 KB step, and free memory at boot to 968 KB. The boot test's 2.6 KB script was in every image; it's now on the test's own card (`/sd/desktest`). 972 KB again.
+
+**Tests:** each app has one for the build computer (`userland/tests/*test.c`, on `fakedesk.h`), which plays it with made-up input and checks the rules and that no change is left undrawn, mid-slide too. `emu/touchtest.sh` uses all four in the emulator. Boot test 61, cards 8, touch 8, all passing, and `tls-test.sh`. The emulator has no radio, so the WiFi panel's list has only been tried with made-up networks.
+
+**On hardware:** all four work on the test DS Lite (step 21 of `HARDWARE-TEST.md`).

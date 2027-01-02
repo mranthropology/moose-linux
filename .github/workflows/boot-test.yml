@@ -89,6 +89,7 @@ jobs:
           path: |
             out/test/
             out/test-cards/
+            out/test-touch/
             out/moose-linux-ds.nds
             out/sd/
             out/config-boot

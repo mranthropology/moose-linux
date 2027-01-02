@@ -154,15 +154,25 @@ $FLTHDR /out/sd/moose/opt/bin/cards | awk '/Data Start/{ds=strtonum($3)} /BSS En
   END{printf "cards: code %d KB, data+stack %d KB\n", ds/1024, (be-ds+st)/1024; if (ds > 32768 || be-ds+st > 32768) {print "FAIL: cards is over 32 KB code or data"; exit 1}}'
 # its rules and drawing, for the build machine: test-boot.sh runs it
 gcc -O2 -Wall -Wextra -Werror -I/tmp -o /out/testbin/cardstest $U/tests/cardstest.c
+# the small touch-screen apps (userland/touch), on the card too, and their
+# tests for the build machine
+for a in wifiset calc doubles facets; do
+  ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall -I/tmp $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o /out/sd/moose/opt/bin/$a $U/touch/$a.c $U/sdk/paint.c $U/sdk/libdesk.c
+  rm -f /out/sd/moose/opt/bin/$a.gdb
+  $FLTHDR /out/sd/moose/opt/bin/$a | awk -v a=$a '/Data Start/{ds=strtonum($3)} /BSS End/{be=strtonum($3)} /Stack Size/{st=strtonum($3)}
+    END{printf "%s: code %d KB, data+stack %d KB\n", a, ds/1024, (be-ds+st)/1024; if (ds > 32768 || be-ds+st > 32768) {print "FAIL: " a " is over 32 KB code or data"; exit 1}}'
+  gcc -O2 -Wall -Wextra -Werror -I/tmp -o /out/testbin/${a}test $U/tests/${a}test.c -lm
+done
 # desk apps (Phase 8 milestone 3): one multi-call binary on the app library
 # (userland/sdk), no stdio; /bin/sysmon, worm and setup are links to it
 ${CROSS}gcc --sysroot=$SYSROOT -mcpu=arm946e-s -Os -Wall $XIPFLAGS -Wl,-elf2flt -Wl,-move-rodata -Wl,--build-id=none -o $R/bin/apps $U/apps/bundle/*.c $U/sdk/libdesk.c
 for a in sysmon worm setup; do ln -sf /bin/apps $R/bin/$a; done
-# desktest: desk driven by a script of input (the boot test runs it). Taps are
+# desktest: desk driven by a script of input. The boot test puts it on its
+# card image: here it would take RAM from everyone. Taps are
 # bottom-screen pixels: launcher row 1 at y 36, x 25 (+TERM), 76 (SYSMON),
 # 127 (WORM), 178 (SETUP), 230 (WEB); row 2 at y 60, x 25 (EDIT), 76 (FILES), 127 (CLOSE), 178 (QUIT), 230 (OFF);
 # tabs at x 32, 96, 160, 224, y 12.
-cat > $R/etc/desk.test <<'SCRIPT'
+cat > /out/testbin/deskscript <<'SCRIPT'
 wait 2500
 icon worm
 wait 1500
@@ -379,7 +389,7 @@ log step fileslink
 wait 2500
 quit
 SCRIPT
-[ $(wc -c < $R/etc/desk.test) -lt 4096 ] || { echo "FAIL: desk.test is over desk's 4 KB script buffer"; exit 1; }
+[ $(wc -c < /out/testbin/deskscript) -lt 4096 ] || { echo "FAIL: deskscript is over desk's 4 KB script buffer"; exit 1; }
 ln -sf /bin/desk $R/bin/desktest
 ln -sf /bin/desk $R/bin/padtest
 for b in desk apps; do

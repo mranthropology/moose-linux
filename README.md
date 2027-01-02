@@ -51,6 +51,12 @@ Tested on a DS Lite with a DSpico flashcart; everything also runs in DeSmuME.
   drag cards with the stylus, or use the D-pad and A. Undo, and the game is
   kept on the card between sittings. Its rules follow
   [Nugget Linux](https://github.com/ActionRetro/nugget-linux)'s Solitaire.
+- **WiFi panel (`wifiset`, desk's WiFi icon):** lists the networks in range;
+  tap one to join it. Open networks only, as with the `wifi` command.
+- **Calculator (`calc`), Doubles (`doubles`, a 2048) and Facets (`facets`,
+  match three):** for the stylus or the D-pad, also after Nugget Linux's. The
+  two games are kept on the card between sittings. The games are
+  on the home screen's second page, behind **More**.
 
 About 900 KB of RAM is free at the shell prompt.
 
@@ -62,8 +68,8 @@ patches (a DSpico with Pico Loader is tested).
 1. Build (below), or take `moose-linux-ds.nds` from a CI run's artifact.
 2. Copy `moose-linux-ds.nds` to the card and start it from the flashcart's
    menu.
-3. Copy `net`, `web`, `edit`, `files` and `cards` from `out/sd/moose/opt/bin/`
-   into `moose/opt/bin/` on the card (Moose creates the folder on first
+3. Copy the programs in `out/sd/moose/opt/bin/` (`net`, `web`, `edit`, `files`,
+   `cards`, `wifiset`, `calc`, `doubles`, `facets`) into `moose/opt/bin/` on the card (Moose creates the folder on first
    boot). They run from the card, so they only use RAM while they run.
 
 [`HARDWARE-TEST.md`](HARDWARE-TEST.md) walks through everything step by step.
@@ -108,6 +114,7 @@ every push and uploads `out/test/` and the built image as an artifact.
 | `userland/edit/` | `edit`, the text editor (a desk app) |
 | `userland/files/` | `files`, the file manager (a desk app) |
 | `userland/cards/` | `cards`, Solitaire (a desk app that draws on the touch screen) |
+| `userland/touch/` | `wifiset`, `calc`, `doubles` and `facets`, small apps for the touch screen |
 | `userland/` | BusyBox config, uClibc XIP support, test programs |
 | `docker/` | build image and the scripts that run inside it |
 | `emu/` | headless DeSmuME image, screen-to-text decoder, FAT image maker, boot test |

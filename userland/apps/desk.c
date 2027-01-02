@@ -20,7 +20,8 @@
  *
  * Bottom screen, in dark ink on a pale LCD green, in two views:
  *   home   y 0-19 a title bar (the clock; tap its right half for the next
- *          category of icons), y 20-163 the icons, 4 by 3: tap one, or
+ *          category of icons), y 20-163 the icons, 4 by 3, the last one
+ *          More when they don't all fit: tap one, or
  *          move the highlight with the D-pad and press A. The top screen
  *          shows the clock and status meanwhile.
  *   task   y 0-23 tabs, one per task: tap to bring it to the front;
@@ -36,7 +37,7 @@
  *
  * desk -s FILE runs a script of input (tap, drag, press, type, enter, wait,
  * log, state, quit) for tests, like NugDesk's NUGDESK_SCRIPT. Started as
- * desktest, it runs /etc/desk.test. Started as padtest, it presses buttons
+ * desktest, it runs /sd/desktest. Started as padtest, it presses buttons
  * through the keypad's input device, as the hardware would (boot test).
  * Buttons: A Enter, B Backspace, Select Tab, Start Esc, D-pad arrows,
  * L Shift, R Ctrl, X space, Y '/'.
@@ -1027,7 +1028,7 @@ static void reap(void)
 #define CELL_H		48
 #define STRIP_W		64
 
-enum { I_APP, I_TERM, I_EXIT };
+enum { I_APP, I_TERM, I_EXIT, I_MORE };
 
 struct icon {
 	const char *label, *path;
@@ -1047,22 +1048,39 @@ static const struct icon icons[] = {
 	{ "Worm", "/bin/worm", I_APP, 4, pic_worm },
 	{ "Exit", NULL, I_EXIT, 3, pic_exit },	/* leave desk for the console */
 	{ "Cards", "/opt/bin/cards", I_APP, 4, pic_cards },
+	{ "WiFi", "/opt/bin/wifiset", I_APP, 2, pic_wifi },
+	{ "Calc", "/opt/bin/calc", I_APP, 1, pic_calc },
+	{ "Doubles", "/opt/bin/doubles", I_APP, 4, pic_doubles },
+	{ "Facets", "/opt/bin/facets", I_APP, 4, pic_facets },
+	{ "More", NULL, I_MORE, -1, pic_more },	/* the last: the next page */
 };
 #define N_ICONS		((int)(sizeof(icons) / sizeof(icons[0])))
+#define CELLS		12
 
-static int cat;				/* 0: all */
+static int cat, page;			/* cat 0: all */
 static int home_sel = -1;		/* the D-pad's icon, -1: not shown yet */
 static unsigned int off_armed;	/* when OFF was tapped once; 0: not armed */
 
-/* the icons in the category, in order; returns how many */
+/* the icons in the category, in order; returns how many. Over 12, this is
+ * one page of them: 11, and More. */
 static int shown_icons(int *list)
 {
-	int i, n = 0;
+	int i, n = 0, from;
 
-	for (i = 0; i < N_ICONS; i++)
+	for (i = 0; i < N_ICONS - 1; i++)
 		if (!cat || icons[i].cat == cat)
 			list[n++] = i;
-	return n;
+	if (n <= CELLS)
+		return n;
+	from = page * (CELLS - 1);
+	if (from >= n)
+		from = page = 0;
+	n -= from;
+	if (n > CELLS - 1)
+		n = CELLS - 1;
+	memmove(list, list + from, n * sizeof(*list));
+	list[n] = N_ICONS - 1;
+	return n + 1;
 }
 
 static int running(const struct icon *ic)
@@ -1273,7 +1291,7 @@ static void draw_grid(void)
 {
 	int i;
 
-	for (i = 0; i < 12; i++)
+	for (i = 0; i < CELLS; i++)
 		draw_icon(i);
 }
 
@@ -1386,6 +1404,10 @@ static void go_home(void)
 	if (front >= 0 && !home)
 		app_event(&tasks[front], DK_EV_SHOW, 0, 0, 0, 0);
 	home = 1;
+	if (page) {
+		page = 0;
+		home_sel = -1;
+	}
 	draw_bottom();
 	draw_status(1);
 }
@@ -1462,12 +1484,22 @@ static void power_off(void)
 	kill(1, SIGUSR2);
 }
 
+static void next_page(void)
+{
+	page++;				/* shown_icons() goes round */
+	if (home_sel >= 0)
+		home_sel = 0;
+	draw_grid();
+}
+
 static void open_icon(const struct icon *ic)
 {
 	if (ic->kind == I_TERM)
 		start_term();
 	else if (ic->kind == I_EXIT)
 		quit = 1;
+	else if (ic->kind == I_MORE)
+		next_page();
 	else
 		start_app(ic->path);	/* if it's open, it comes to the front */
 }
@@ -1475,6 +1507,7 @@ static void open_icon(const struct icon *ic)
 static void next_category(void)
 {
 	cat = (cat + 1) % N_CATS;
+	page = 0;
 	home_sel = -1;
 	draw_title();
 	draw_grid();
@@ -1770,7 +1803,7 @@ static void button(int code, int value)
 
 /* ---- script mode (desk -s FILE), for tests ---- */
 
-static char script[4096];	/* the build checks desk.test fits */
+static char script[4096];	/* the build checks the boot test's fits */
 static char *script_at;
 static unsigned int script_next;
 
@@ -1845,10 +1878,14 @@ static void run_script(void)
 				touch(1, STRIP_W / 2, STRIP_Y + 12);
 				touch(0, STRIP_W / 2, STRIP_Y + 12);
 			}
-			if (cat) {
-				cat = 0;
+			if (cat || page) {
+				cat = page = 0;
 				draw_bottom();
 			}
+			for (i = 0; i < N_ICONS - 1 && strcasecmp(icons[i].label, arg); i++)
+				;
+			while (page < (int)i / (CELLS - 1))	/* More, to its page */
+				next_page();
 			n = shown_icons(list);
 			for (pos = 0; pos < n; pos++)
 				if (!strcasecmp(icons[list[pos]].label, arg)) {
@@ -2048,7 +2085,7 @@ int main(int argc, char **argv)
 	if (strstr(argv[0], "padtest"))
 		return padtest(argc, argv);
 	if (strstr(argv[0], "desktest")) {	/* /bin/desktest: the boot test */
-		static char *test[] = { "desk", "-s", "/etc/desk.test", NULL };
+		static char *test[] = { "desk", "-s", "/sd/desktest", NULL };
 
 		argc = 3;
 		argv = test;

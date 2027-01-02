@@ -132,6 +132,13 @@ Type `desk` and press `RET`.
 20. **Joining with many networks about** (new build: `protocol v6` in dmesg; the card programs don't change). Confirmed working on a DS Lite, 2027-01-01.
     - `wifi leave`, then `wifi join`, ten times over. Count how many join the first time. Before this build it often said "no network named ... in range" although `wifi scan` showed it.
     - `wifi join` with a name that isn't there: it should give up after about 10 seconds.
+21. **Four small touch-screen apps** (confirmed working on a DS Lite, 2027-01-01). Copy `wifiset`, `calc`, `doubles` and `facets` from `out/sd/moose/opt/bin/` to the card's `moose/opt/bin`, and the new `moose-linux-ds.nds`.
+    - **Home screen:** the twelfth icon is now **More**: it goes to a second page, with Doubles and Facets, and back.
+    - **WiFi:** it looks for networks by itself. Are the bars sensible, and the names whole? Tap an open network: does it join, and say so? Then open Web, and go back to WiFi: **LEAVE**, and **JOIN** with the name it remembers. The panel should still answer HOME and CLOSE while it's joining.
+    - **Calc:** does each tap count once, and is it quick enough? `1/3=`, then `x3=` should give 1.
+    - **Doubles:** stroke across the board each way, and use the D-pad. Do the tiles slide smoothly?
+    - **Facets:** drag a gem onto its neighbour; tap one and then the other; A and then the D-pad. Is the fall smooth, or does it stutter when many fall?
+    - **CLOSE** both games and open them again: the same game goes on.
 
 ## What to report
 

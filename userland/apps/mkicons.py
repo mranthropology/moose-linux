@@ -155,6 +155,65 @@ def cards():
     return p
 
 
+def wifi():
+    p = Pic()
+    for rad in (15, 14, 10, 9, 5, 4):        # three arcs over a dot
+        for a in range(-45, 46, 2):
+            t = math.radians(a)
+            p.px(round(11.5 + rad * math.sin(t)), round(19 - rad * math.cos(t)))
+    p.fill(10, 18, 13, 20)
+    return p
+
+
+def calc():
+    p = Pic()
+    p.box(4, 1, 19, 22)
+    p.fill(6, 3, 17, 7)                      # its display
+    for y in (10, 14, 18):                   # and keys
+        for x in (6, 10, 15):
+            p.fill(x, y, x + 2, y + 2)
+    return p
+
+
+def doubles():
+    p = Pic()
+    p.box(1, 1, 11, 11)                      # four tiles, two of them dark
+    p.fill(13, 1, 22, 11)
+    p.fill(1, 13, 11, 22)
+    p.box(13, 13, 22, 22)
+    for x, y in ((4, 4), (16, 16)):          # a 2 in the light ones
+        p.line(x, y, x + 3, y)
+        p.line(x + 3, y, x + 3, y + 2)
+        p.line(x, y + 2, x + 3, y + 2)
+        p.line(x, y + 2, x, y + 4)
+        p.line(x, y + 4, x + 3, y + 4)
+    return p
+
+
+def facets():
+    p = Pic()
+    p.line(6, 4, 17, 4)                      # a cut gem
+    p.line(1, 10, 22, 10)
+    p.line(6, 4, 1, 10)
+    p.line(17, 4, 22, 10)
+    p.line(1, 10, 11, 21)
+    p.line(22, 10, 12, 21)
+    p.line(8, 10, 11, 21)
+    p.line(15, 10, 12, 21)
+    p.line(6, 4, 8, 10)
+    p.line(17, 4, 15, 10)
+    p.line(11, 4, 8, 10)
+    p.line(12, 4, 15, 10)
+    return p
+
+
+def more():
+    p = Pic()
+    for x in (3, 10, 17):                    # three dots
+        p.fill(x, 10, x + 3, 13)
+    return p
+
+
 def leave():
     p = Pic()
     p.box(2, 1, 13, 22)                      # a door frame
@@ -170,7 +229,8 @@ def leave():
 
 ICONS = [('term', term), ('edit', edit), ('files', files), ('web', web),
          ('sysmon', sysmon), ('setup', setup), ('worm', worm), ('cards', cards),
-         ('exit', leave)]
+         ('exit', leave), ('wifi', wifi), ('calc', calc), ('doubles', doubles),
+         ('facets', facets), ('more', more)]
 
 
 def main():
